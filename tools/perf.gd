@@ -45,6 +45,10 @@ func _ready() -> void:
 	var back := Saves.deserialize(text, Game.content)
 	var t3 := Time.get_ticks_usec()
 	print("  сохранение   %6.1f КБ, запись %.1f мс, загрузка %.1f мс (%s)" % [text.length() / 1024.0, (t2 - t1) / 1000.0, (t3 - t2) / 1000.0, "ok" if back.ok else back.error])
+	main.free()
+	Style._tex_cache.clear()
+	Style._materials.clear()
+	Style._gradients.clear()
 	get_tree().quit()
 
 

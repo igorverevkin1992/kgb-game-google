@@ -1320,6 +1320,8 @@ static func _enter_act(ctx: Dictionary, nxt: Dictionary) -> void:
 	_change_fund(ctx, int(nxt.get("fund_usd", 0)), "allocation", "act_%d" % nxt.act)
 	if nxt.get("arrest_window") != null and s.get("list") == null:
 		s.list = ArrestWindow.new_state(ctx.content)
+		if s.flags.has("fbi_at_package_drop"):
+			_add_risk(ctx, "mole_hunt", 5, "fbi_at_package_drop")
 
 
 ## Что останется непрожитым, если доложить о завершении фазы сейчас: решения, задания и

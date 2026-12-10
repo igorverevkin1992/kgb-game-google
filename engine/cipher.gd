@@ -175,6 +175,8 @@ static func report_effects(s: Dictionary, content: Dictionary, report: String) -
 			out.trust = ct.report_silence
 			out.lie = failures
 			out.lie_chance = b.lies.uncover_chance_silence if failures else 0.0
+	if out.lie and s.get("flags", []).has("inspector_hostile"):
+		out.lie_chance = minf(0.95, float(out.lie_chance) + 0.15)
 	# Задания Центра, срок которых истекает этим воскресеньем без ответа, — те же числа, что
 	# применит движок (никаких скрытых последствий у доклада).
 	out.report_trust = out.trust

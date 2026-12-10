@@ -116,6 +116,17 @@ static func prep_summary(s: Dictionary, content: Dictionary) -> Dictionary:
 	if not out.finance_shield and ag != null and int(ag.lifestyle) < int(content.balance.thresholds.warning):
 		out.finance_shield = true
 		out.shield_reason = "modest"
+	# Последствия прошлых фаз: фото ФБР на подходах усиливают скепсис экзаменатора,
+	# а отработанная конспирация и укреплённая легенда помогают «Кроносу».
+	var fl: Array = s.get("flags", [])
+	if fl.has("fbi_photo_dinner"):
+		out.skepticism += 6
+	if fl.has("fbi_photo_list"):
+		out.skepticism += 6
+	if fl.has("legend_strengthened"):
+		out.skepticism -= 5
+	if fl.has("kronos_tradecraft"):
+		out.stability += 3
 	return out
 
 

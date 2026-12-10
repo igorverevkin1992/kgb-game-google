@@ -99,6 +99,8 @@ static func _item(s: Dictionary, it: Dictionary) -> Control:
 		v.add_child(cols)
 	else:
 		var paper := Style.panel(Color("#ece4cf") if it.kind != "photo" else Color("#cfc8b6"), 28, Color(Style.INK, 0.4), 1)
+		Style.paper(paper, "notebook" if it.kind in ["card", "note", "book"] else "form")
+		paper.rotation_degrees = -0.4 if side_i == 0 else 0.5
 		var pt := Style.para(T.loc(side.text), RIGHT_W - 80, Style.serif(false, it.kind in ["card", "note", "book"]), 19, Style.INK)
 		pt.add_theme_constant_override("line_spacing", 5)
 		paper.add_child(pt)

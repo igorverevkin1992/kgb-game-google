@@ -86,3 +86,26 @@ func test_fmt_plural_negative() -> void:
 	eq(Fmt.plural(-1, "доллар", "доллара", "долларов"), "доллар", "D3: -1 доллар")
 	eq(Fmt.plural(-2, "доллар", "доллара", "долларов"), "доллара", "D3: -2 доллара")
 	eq(Fmt.plural(-5, "доллар", "доллара", "долларов"), "долларов", "D3: -5 долларов")
+
+
+func test_story_flags_have_mechanical_and_epilogue_effects() -> void:
+	var c := ContentLoader.game_content()
+	var s: Dictionary = Campaign.new_campaign(c).state
+	var e := Polygraph.exam_def(c)
+	s.polygraph = Polygraph.new_state(s, c, e)
+	var base_sm := Polygraph.prep_summary(s, c)
+	s.flags.append("fbi_photo_dinner")
+	s.flags.append("kronos_tradecraft")
+	var mod_sm := Polygraph.prep_summary(s, c)
+	eq(int(mod_sm.skepticism), int(base_sm.skepticism) + 6, "fbi_photo_dinner повышает скепсис на полиграфе")
+	eq(int(mod_sm.stability), int(base_sm.stability) + 3, "kronos_tradecraft повышает устойчивость на полиграфе")
+	s.flags.append("legend_strengthened")
+	var mod2 := Polygraph.prep_summary(s, c)
+	eq(int(mod2.skepticism), int(mod_sm.skepticism) - 5, "legend_strengthened снижает скепсис на полиграфе")
+	var rep1 := Cipher.report_effects(s, c, "embellished")
+	s.flags.append("inspector_hostile")
+	var rep2 := Cipher.report_effects(s, c, "embellished")
+	ok(float(rep2.lie_chance) > float(rep1.lie_chance), "inspector_hostile повышает шанс раскрытия приукрашивания")
+	s.ending = "clean_triumph"
+	s.flags.append("rome_handover_agreed")
+	ok(Archive.epilogue(s, c).any(func(a): return a.id == "arc_fate_rome_agreed"), "rome_handover_agreed открывает лист хроники")

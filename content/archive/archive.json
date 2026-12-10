@@ -910,6 +910,126 @@
     "unlock": "ending:campaign_complete+flag:kronos_searched"
   },
   {
+    "id": "arc_fate_love_sent_home",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Переводчик Сомов"
+    },
+    "text": {
+      "ru": "Сомова отозвали в Москву без скандала и перевели в архивный отдел МИДа. Через год он женился на однокурснице. Кэтрин Морроу дважды писала на адрес посольства — оба письма легли в дело и остались без ответа."
+    },
+    "unlock": "ending:campaign_complete+flag:love_sent_home"
+  },
+  {
+    "id": "arc_fate_love_used",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Канал Сомова"
+    },
+    "text": {
+      "ru": "Переписку Сомова с Кэтрин Морроу использовали для двух проверок и закрыли перед вашим отъездом. В Москве Сомов подал рапорт об увольнении по собственному желанию и больше не переступал порог министерства."
+    },
+    "unlock": "ending:campaign_complete+flag:love_used"
+  },
+  {
+    "id": "arc_fate_diplomat_exposed",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Разбор по «Дипломату»"
+    },
+    "text": {
+      "ru": "После вскрытия контакта ФБР «Дипломата» вывезли первым рейсом. В Москве обошлось без трибунала — учли, что утечки не допустили, — но на загранработу его больше не выпускали."
+    },
+    "unlock": "ending:campaign_complete+flag:diplomat_exposed"
+  },
+  {
+    "id": "arc_fate_diplomat_lost",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Потеря «Дипломата»"
+    },
+    "text": {
+      "ru": "Оперативный провал «Дипломата» лёг в основу отдельной справки Управления «К». Его дело закрыли с формулировкой «выбыл из строя», а его стол в резидентуре пустовал до самой осени."
+    },
+    "unlock": "ending:campaign_complete+flag:diplomat_lost"
+  },
+  {
+    "id": "arc_fate_successor_cold",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Холодная смена"
+    },
+    "text": {
+      "ru": "Преемник принял дела сухо, без лишних вопросов, и в первую же неделю переписал половину ваших инструкций. Служба продолжилась по его правилам — без вашей оглядки на людей."
+    },
+    "unlock": "ending:campaign_complete+flag:successor_cold"
+  },
+  {
+    "id": "arc_fate_rome_agreed",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Римская передача"
+    },
+    "text": {
+      "ru": "Полковник Беляев сдержал слово: первые полгода в Риме работали по вашим знакам и вашему ритму. «Кронос» пережил переезд спокойно и вышел на связь точно в срок."
+    },
+    "unlock": "ending:campaign_complete+flag:rome_handover_agreed"
+  },
+  {
+    "id": "arc_fate_natasha_sent",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Ранний рейс Наташи"
+    },
+    "text": {
+      "ru": "Вы отправили Наташу домой раньше срока, чтобы вывести её из-под взгляда наружки. В Москве она поняла причину без слов — но пустая квартира в Вашингтоне после её отъезда стала казаться вдвое тише."
+    },
+    "unlock": "ending:campaign_complete+flag:natasha_sent"
+  },
+  {
+    "id": "arc_fate_inspector_hostile",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Справка ревизора"
+    },
+    "text": {
+      "ru": "Проверяющий из Москвы увёз жёсткую справку о «самоуправстве в резидентуре». Успех операции перевесил его замечания, но при каждом повышении эта бумага ещё годы всплывала в личном деле."
+    },
+    "unlock": "ending:campaign_complete+flag:inspector_hostile"
+  },
+  {
+    "id": "arc_fate_illegal_out",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Вывод нелегала"
+    },
+    "text": {
+      "ru": "Нелегал ушёл через границу за сутки до того, как контрразведка вышла на его адрес. В Центре его выход признали образцовым — и ни в одном открытом деле его имени так и не появилось."
+    },
+    "unlock": "ending:campaign_complete+flag:illegal_out"
+  },
+  {
+    "id": "arc_fate_exchange_done",
+    "section": "epilogue",
+    "status": "fiction",
+    "title": {
+      "ru": "Обмен в Нью-Йорке"
+    },
+    "text": {
+      "ru": "Обмен состоялся в условленный день: советский сотрудник вернулся в Москву, а американская сторона получила своего. Официальные сводки промолчали — как и полагается в таких делах."
+    },
+    "unlock": "ending:campaign_complete+flag:exchange_done"
+  },
+  {
     "id": "arc_ames_walkin",
     "section": "epilogue",
     "status": "fact",
