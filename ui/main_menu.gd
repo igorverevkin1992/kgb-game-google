@@ -94,6 +94,7 @@ static func build() -> Control:
 ## Пункт меню: крупная надпись, при наведении — красная черта слева.
 static func _item(id: String, text: String, action: Callable) -> Button:
 	var b := Style.button(text, "menu-" + id, Style.PAPER_LIGHT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 26)
+	b.add_theme_font_size_override("font_size", 26)
 	var on: bool = Game.menu_page == id
 	var sb := Style.box(Color(Style.PAPER, 0.1) if on else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 10)
 	sb.border_width_left = 4

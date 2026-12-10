@@ -257,7 +257,7 @@ static func _dossier(t: Dictionary, ts: Dictionary) -> Control:
 				Game.changed.emit())
 			prow.add_child(pb)
 			if can_edit:
-				var ub := Style.button("Снять", "unpin-%s-%s" % [t.target_id, pin.clue_id], Style.STAMP_RED, Color(0, 0, 0, 0), Color(Style.STAMP_RED, 0.45), 12)
+				var ub := Style.button(T.t("board.unpin"), "unpin-%s-%s" % [t.target_id, pin.clue_id], Style.STAMP_RED, Color(0, 0, 0, 0), Color(Style.STAMP_RED, 0.45), 12)
 				ub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				ub.pressed.connect(Game.unpin_clue.bind(pin.clue_id, t.target_id, pin.axis))
 				prow.add_child(ub)
@@ -311,6 +311,8 @@ static func _dossier(t: Dictionary, ts: Dictionary) -> Control:
 			actions.add_child(cb)
 	if actions.get_child_count() > 0:
 		v.add_child(actions)
+	else:
+		actions.free()
 	p.add_child(v)
 	return p
 
@@ -399,8 +401,6 @@ static func _analysis_panel(target_id: String) -> Control:
 	v.add_child(Style.para(T.t("board.analysisIntro", {"n": pins}), 864, Style.mono(), 13, Color(Style.INK, 0.8)))
 
 	# Компактная сводка досье прямо в окне заключения (не нужно закрывать окно, чтобы свериться).
-	var summary := Style.panel(Color(Style.INK, 0.06), 10, Color(Style.INK, 0.25), 1)
-	var sv := Style.vbox(4)
 	var m_parts: Array = []
 	for a in AXES:
 		var ak := Campaign.axis_knowledge(s, Game.content, target_id, a)
@@ -408,16 +408,18 @@ static func _analysis_panel(target_id: String) -> Control:
 			m_parts.append("%s: %s (%d)" % [T.t("mice.axis." + a), T.t("board.strength." + strength(int(t.mice_profile[a].true_value))), int(t.mice_profile[a].true_value)])
 		elif ak == "hypothesis":
 			m_parts.append("%s: %d/3" % [T.t("mice.axis." + a), Campaign.axis_pin_count(s, target_id, a)])
-	if not m_parts.is_empty():
-		sv.add_child(Style.para("Мотивы в деле: " + " · ".join(m_parts), 840, Style.form(true), 14, Style.INK))
 	var pin_lines: Array = []
 	for pin in s.pinned:
 		if pin.target_id == target_id:
 			var cl := Campaign.clue_by_id(Game.content, pin.clue_id)
 			pin_lines.append("• %s — %s" % [T.loc(cl.title), T.loc(cl.text)])
-	if not pin_lines.is_empty():
-		sv.add_child(Style.para("\n".join(pin_lines), 840, Style.mono(), 12, Color(Style.INK, 0.85)))
-	if sv.get_child_count() > 0:
+	if not m_parts.is_empty() or not pin_lines.is_empty():
+		var summary := Style.panel(Color(Style.INK, 0.06), 10, Color(Style.INK, 0.25), 1)
+		var sv := Style.vbox(4)
+		if not m_parts.is_empty():
+			sv.add_child(Style.para(T.t("board.motivesInFile", {"list": " · ".join(m_parts)}), 840, Style.form(true), 14, Style.INK))
+		if not pin_lines.is_empty():
+			sv.add_child(Style.para("\n".join(pin_lines), 840, Style.mono(), 12, Color(Style.INK, 0.85)))
 		summary.add_child(sv)
 		v.add_child(summary)
 
@@ -450,8 +452,7 @@ static func _analysis_panel(target_id: String) -> Control:
 	submit.pressed.connect(func():
 		Game.dispatch({"type": "submit_analysis", "target_id": target_id, "axis": Game.board_form.get("axis", ""), "access": Game.board_form.get("access", ""), "channel": Game.board_form.get("channel", "")})
 		if Campaign.analysis_state(Game.state, target_id).approved:
-			Game.board_forms.erase(target_id)
-			Game.open_analysis(""))
+			Game.board_forms.erase(target_id))
 	actions.add_child(submit)
 	var hint := Style.paper_button(T.t("board.hintButton", {"n": an.hint_level}), "analysis-hint")
 	hint.disabled = an.hint_level >= 3

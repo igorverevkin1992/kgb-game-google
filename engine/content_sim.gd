@@ -98,7 +98,9 @@ static func run(content: Dictionary, opts := {}) -> Dictionary:
 			if st.decisions.has(d.decision_id):
 				continue
 			var tr: Dictionary = d.trigger
-			if (tr.clue_id == "" or st.clues.has(tr.clue_id)) and (tr.flag == "" or st.flags.has(tr.flag)):
+			if (tr.clue_id == "" or st.clues.has(tr.clue_id)) and (tr.flag == "" or st.flags.has(tr.flag)) \
+					and tr.get("flags_all", []).all(func(f): return st.flags.has(f)) \
+					and not tr.get("forbid_flags", []).any(func(f): return st.flags.has(f)):
 				st.decisions[d.decision_id] = true
 				for o in d.options:
 					if choices.has(d.decision_id) and choices[d.decision_id] != o.option_id:

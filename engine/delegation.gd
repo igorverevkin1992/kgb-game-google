@@ -55,6 +55,9 @@ static func notice_chance(content: Dictionary, operative_id: String, stops: Arra
 	if districts.size() < int(content.balance.sdr.min_districts_for_double_sighting):
 		p -= float(content.balance.delegation.few_districts_penalty)
 	# Уставший оперработник (резолюция: отпуск не разрешён) — флаг tired_<id>.
-	if s.get("flags", []).has("tired_" + operative_id):
+	var fl: Array = s.get("flags", [])
+	if fl.has("tired_" + operative_id):
 		p -= float(content.balance.delegation.get("tired_penalty", 0.15))
+	if fl.has("technician_steady") or fl.has("technician_kept") or fl.has("driver_turned"):
+		p += 0.03
 	return clampf(p, 0.0, 1.0)

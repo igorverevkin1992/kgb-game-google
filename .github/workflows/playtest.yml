@@ -22,8 +22,10 @@ jobs:
         run: tools/get-godot.sh templates
       - name: Импорт проекта
         run: timeout 300 "$(tools/get-godot.sh)" --headless --path . --import || true
-      - name: Проверка контента и тесты движка
-        run: tools/validate.sh && tools/test.sh
+      - name: Виртуальный экран для UI-тестов
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null
+      - name: Проверка контента, тесты движка и интерфейса
+        run: tools/validate.sh && tools/test.sh && tools/ui-test.sh
       - name: Windows-сборки (полная и демоверсия)
         run: tools/export.sh windows && tools/export.sh demo
       - name: Архив и релиз

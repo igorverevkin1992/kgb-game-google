@@ -54,11 +54,6 @@ static func count_words(text: String) -> int:
 	return n
 
 
-## Есть ли элемент в массиве (обёртка для читаемости правил).
-static func has(arr: Array, item: Variant) -> bool:
-	return arr.has(item)
-
-
 static func without(arr: Array, item: Variant) -> Array:
 	var out: Array = []
 	for x in arr:

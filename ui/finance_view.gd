@@ -56,7 +56,7 @@ static func _left(s: Dictionary) -> Control:
 	var free := Campaign.free_fund(s, Game.content)
 	var reserved := int(s.fund_usd) - free
 	if reserved > 0:
-		pv.add_child(Style.para("В резерве на выходы: %s · Свободно: %s" % [Fmt.usd(reserved), Fmt.usd(maxi(0, free))], LEFT_W - 44, Style.mono(), 12, Style.STAMP_RED))
+		pv.add_child(Style.para(T.t("finance.reserved", {"res": Fmt.usd(reserved), "free": Fmt.usd(maxi(0, free))}), LEFT_W - 44, Style.mono(), 12, Style.STAMP_RED))
 	pv.add_child(Style.hline(Color(Style.INK, 0.3)))
 	var rows := Style.vbox(4)
 	rows.name = "ledger-rows"
@@ -274,24 +274,34 @@ static func _calculator(s: Dictionary, id: String, f: Dictionary, plan: Dictiona
 	var inp := LineEdit.new()
 	inp.name = "amount-input"
 	inp.text = str(int(f.amount))
-	inp.placeholder_text = "Сумма"
+	inp.placeholder_text = T.t("finance.amountPlaceholder")
 	inp.custom_minimum_size = Vector2(110, 0)
 	inp.add_theme_font_override("font", Style.mono())
 	inp.add_theme_font_size_override("font_size", Style.fs(14))
 	inp.add_theme_color_override("font_color", Style.PAPER_LIGHT)
 	inp.add_theme_stylebox_override("normal", Style.box(Color(0, 0, 0, 0.4), Color(Style.PAPER, 0.5), 1, 2, 4))
 	inp.add_theme_stylebox_override("focus", Style.box(Color(0, 0, 0, 0.55), Style.OCHRE, 2, 2, 4))
-	var apply_input := func(txt: String):
+	var parse_amount := func(txt: String) -> int:
 		var digits := ""
 		for ch in txt:
 			if ch >= "0" and ch <= "9":
 				digits += ch
-		var val := maxi(0, int(digits)) if digits != "" else 0
+		return maxi(0, int(digits)) if digits != "" else 0
+	var apply_input := func(txt: String):
+		var val: int = parse_amount.call(txt)
 		if val != int(f.amount):
 			_confirm_tranche = ""
 			Game.set_finance_form(id, "amount", val)
+	# Обновляем сумму в форме сразу при вводе, чтобы клик по «Отправить» без Enter слал новую сумму.
+	inp.text_changed.connect(func(txt: String):
+		var val: int = parse_amount.call(txt)
+		if val != int(f.amount):
+			_confirm_tranche = ""
+			f.amount = val)
 	inp.text_submitted.connect(apply_input)
-	inp.focus_exited.connect(func(): apply_input.call(inp.text))
+	inp.focus_exited.connect(func():
+		if is_instance_valid(inp) and inp.is_inside_tree() and not inp.is_queued_for_deletion():
+			apply_input.call(inp.text))
 	head_row.add_child(inp)
 	v.add_child(head_row)
 
@@ -318,7 +328,7 @@ static func _calculator(s: Dictionary, id: String, f: Dictionary, plan: Dictiona
 		var need_parts := ceili(float(base_amt) / float(safe_cap))
 		var preset_amt := base_amt if need_parts <= max_p else safe_cap
 		var preset_parts := clampi(need_parts, 1, max_p) if need_parts <= max_p else 1
-		var lbl := "До порога 4789: %s" % Fmt.usd(preset_amt) + (" (%d ч.)" % preset_parts if preset_parts > 1 else "")
+		var lbl := T.t("finance.safePreset", {"usd": Fmt.usd(preset_amt)}) + (" (%d ч.)" % preset_parts if preset_parts > 1 else "")
 		var sb := Style.button(lbl, "amount-safe", Style.PAPER_LIGHT, Color("#2f4a28", 0.6), Color("#7fae6e"), 13)
 		sb.pressed.connect(func():
 			_confirm_tranche = ""

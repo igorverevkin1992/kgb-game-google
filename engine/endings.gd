@@ -43,10 +43,13 @@ static func checklist(s: Dictionary, content: Dictionary) -> Array:
 	]
 
 
-## Как закончилась пятая фаза — короткие строки для итогового экрана (по флагам).
+## Как закончилась пятая фаза и ключевые линии кампании — короткие строки для итогового экрана.
 const NOTES := ["kronos_evacuated", "kronos_taken", "kronos_refused_exfil", "kronos_cut", "kronos_deny", "retest_passed",
-	"retest_failed", "kronos_farewell", "kronos_let_go", "network_frozen", "dangle_reported", "dangle_hidden",
-	"inspector_report_bad", "successor_trained", "family_close", "family_lost"]
+	"retest_failed", "kronos_farewell", "kronos_let_go", "kronos_searched", "network_frozen", "dangle_reported", "dangle_hidden",
+	"inspector_report_bad", "inspector_confession", "inspector_satisfied", "successor_trained", "successor_ready", "successor_cold",
+	"mendoza_paid", "mendoza_refused", "mendoza_handed", "vargas_handed", "calloway_handed", "jenkins_handed", "hales_handed",
+	"envoy_farewell", "technician_dinner", "technician_farewell", "natasha_called", "natasha_told", "natasha_silent",
+	"family_close", "family_lost"]
 
 
 static func notes(s: Dictionary) -> Array:

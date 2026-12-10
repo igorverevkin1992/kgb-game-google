@@ -73,7 +73,7 @@ static func prep_closed(s: Dictionary) -> String:
 		return "Проверка на полиграфе уже завершена"
 	if p.prep.size() >= int(p.slots):
 		return "Времени на подготовку больше нет"
-	if p.exam != null and not p.exam.rehearsal:
+	if p.exam != null and not p.exam.has("verdict"):
 		return "Проверка уже идёт"
 	return ""
 
@@ -129,6 +129,14 @@ static func prep_summary(s: Dictionary, content: Dictionary) -> Dictionary:
 		out.skepticism -= 5
 	if fl.has("kronos_tradecraft"):
 		out.stability += 3
+	if fl.has("kronos_calmed"):
+		out.stability += 2
+	if fl.has("defector_debrief"):
+		out.skepticism -= 2
+	if fl.has("hales_verified"):
+		out.skepticism -= 2
+	if fl.has("hales_doubted"):
+		out.skepticism += 2
 	return out
 
 
@@ -161,12 +169,12 @@ static func choices(content: Dictionary, s: Dictionary) -> Array:
 	return out
 
 
-## Можно ли отменить пункт инструктажа до начала реальной проверки ("" — можно).
+## Можно ли отменить пункт инструктажа до начала проверки ("" — можно).
 static func unprep_error(s: Dictionary, prep_id: String) -> String:
 	var p = s.get("polygraph")
 	if p == null or p.result != "":
 		return prep_closed(s)
-	if p.exam != null and not p.exam.rehearsal:
+	if p.exam != null and not p.exam.has("verdict"):
 		return "Проверка уже идёт"
 	if not p.prep.has(prep_id):
 		return "Этот пункт инструктажа не выбран"

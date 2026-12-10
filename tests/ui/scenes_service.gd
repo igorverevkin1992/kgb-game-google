@@ -105,3 +105,34 @@ func scene_play_time_in_saves() -> void:
 	await press("save-manual-1")
 	has_text("slot-manual-1", "в игре 3 ч 12 мин")
 	await shot("service-play-time")
+
+
+## Быстрый сейв/лоад F5/F9, удаление слота в 2 клика и «Справка» поверх концовки (C1).
+func scene_quicksave_delete_and_ending_analyst() -> void:
+	await start()
+	await key(KEY_F5)
+	ok(not Game.slot_info(Game.QUICKSAVE).is_empty(), "F5 создаёт быстрое сохранение")
+	await press("advance-phase")
+	eq(Game.state.phase, "day")
+	await key(KEY_F9)
+	eq(Game.state.phase, "morning", "F9 восстанавливает быстрое сохранение")
+	Overlays.service_tab = "saves"
+	Game.open_service()
+	await frames()
+	await press("save-manual-1")
+	ok(exists("delete-manual-1"), "кнопка удаления занятого слота")
+	await press("delete-manual-1")
+	ok(not Game.slot_info("manual-1").is_empty(), "первый клик — подтверждение")
+	await press("delete-manual-1")
+	ok(Game.slot_info("manual-1").is_empty(), "второй клик удаляет слот")
+	await key(KEY_ESCAPE)
+	# C1: на экране концовки «Справка» (Tab) должна быть поверх концовки.
+	var s := Game.state.duplicate(true)
+	s.ending = "recalled"
+	Game.reset_for_test(s)
+	await frames()
+	ok(exists("ending"), "экран концовки открыт")
+	await key(KEY_TAB)
+	ok(exists("analyst-overlay"), "Справка открыта по Tab поверх концовки")
+	ok(node("analyst-overlay").get_index() > node("ending-overlay").get_index(), "C1: Справка рисуется поверх экрана концовки")
+

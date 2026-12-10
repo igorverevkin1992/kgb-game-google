@@ -148,7 +148,7 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 			if res != "":
 				txt += " — " + T.t("counterintel.quota." + res)
 		# Узкий шрифт бланка: восемь недель помещаются в ряд и при крупном тексте.
-		var lb := Style.label(txt, Style.form(), 13, Style.INK if cur else Style.PAPER)
+		var lb := Style.label(txt, Style.form(), 13, Style.INK if cur else Style.PAPER, false)
 		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var p := Style.panel(Style.OCHRE if cur else Color(0, 0, 0, 0.25), 6, Color(Style.PAPER, 0.4), 1)
 		p.custom_minimum_size = Vector2(178, 52)
@@ -162,7 +162,7 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 	var counts := T.t("counterintel.counts", {"arrested": ArrestWindow.arrests(s, c), "realized": ArrestWindow.realized(s, c), "of": c.list.size()})
 	line.add_child(Style.label(counts, Style.form(true), 15, Style.PAPER))
 	var t_color := Color("#ff7b6b") if tonight > after else (Color("#e2a27f") if tonight == after else Color(Style.PAPER, 0.8))
-	var t_txt := T.t("counterintel.tonight", {"n": tonight, "max": after}) + (" (КАСКАД!)" if tonight > after else "")
+	var t_txt := T.t("counterintel.tonight", {"n": tonight, "max": after}) + (T.t("counterintel.cascadeTag") if tonight > after else "")
 	var warn := Style.label(t_txt, Style.form(true), 15, t_color)
 	warn.name = "list-tonight"
 	line.add_child(warn)
@@ -180,7 +180,7 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 		var queued := _queued_for_quota(s, c, q)
 		var qtxt := T.t("counterintel.next", {"text": T.loc(q.text), "week": q.by_week, "done": done, "need": q.arrests})
 		if queued > 0:
-			qtxt += " (+%d в плане)" % queued
+			qtxt += T.t("counterintel.plannedDelta", {"n": queued})
 		var qt := Style.label(qtxt, Style.form(), 14, Color("#b9d99a") if done + queued >= int(q.arrests) else Style.PAPER)
 		qt.name = "list-quota"
 		line.add_child(qt)
@@ -190,7 +190,7 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 		if not s.list.get("contests", []).has(int(q.by_week)):
 			var granted := ArrestWindow.contest_granted(s, c)
 			var armed: bool = not granted and _confirm_contest_week == int(q.by_week)
-			var btxt := "Подтвердить отказ Центра (+%d давления)?" % int(lb.contest_refused_pressure) if armed \
+			var btxt := T.t("counterintel.confirmContest", {"n": int(lb.contest_refused_pressure)}) if armed \
 				else T.t("counterintel.contest", {"fx": T.t("counterintel.contestYes", {"d": lb.contest_trust_cost}) if granted else T.t("counterintel.contestNo", {"d": lb.contest_refused_pressure})})
 			var b := Style.button(btxt, "list-contest", Style.PAPER_LIGHT if armed else Style.PAPER,
 				Style.STAMP_RED if armed else Color(Style.STAMP_RED, 0.35), Color("#f0b8ad") if armed else Color(Style.PAPER, 0.5), 13)
@@ -206,7 +206,7 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 					Game.dispatch({"type": "contest_quota"}))
 			line.add_child(b)
 			if armed:
-				var cb := Style.button("Отмена", "list-contest-cancel", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.5), 13)
+				var cb := Style.button(T.t("saves.cancel"), "list-contest-cancel", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.5), 13)
 				cb.pressed.connect(func():
 					_confirm_contest_week = -1
 					Game.changed.emit())
@@ -292,16 +292,20 @@ static func _card(s: Dictionary, card: Dictionary) -> Control:
 	b.pressed.connect(Game.select_card.bind(card.card_id))
 	var v := Style.vbox(2)
 	v.position = Vector2(14, 6)
+	v.custom_minimum_size.x = CARD_W - 22
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var top := T.t("counterintel.damage." + card.damage)
 	if card.howard:
 		top += " · " + T.t("counterintel.howardShort")
-	v.add_child(Style.label(top, Style.form(true), 12, DAMAGE_COLOR[card.damage]))
-	v.add_child(Style.label(T.loc(card.name), Style.form(true), 16, Style.INK))
+	v.add_child(Style.label(top, Style.form(true), 12, DAMAGE_COLOR[card.damage], false))
+	var nl := Style.label(T.loc(card.name), Style.form(true), 16, Style.INK, false)
+	nl.clip_text = true
+	nl.custom_minimum_size.x = CARD_W - 24
+	v.add_child(nl)
 	var st_txt := T.t("counterintel.status." + st)
 	if st == "prep":
 		st_txt += " (нед. %d)" % int(s.list.cards[card.card_id].get("week", 0))
-	v.add_child(Style.label(st_txt, Style.mono(), 12, Style.STAMP_RED if planned else Color(Style.INK, 0.75)))
+	v.add_child(Style.label(st_txt, Style.mono(), 12, Style.STAMP_RED if planned else Color(Style.INK, 0.75), false))
 	b.add_child(v)
 	return b
 
@@ -373,13 +377,7 @@ static func _detail(s: Dictionary, c: Dictionary) -> Control:
 				b.custom_minimum_size.x = w
 				var cid: String = card.card_id
 				var act_name: String = a
-				if planned:
-					b.pressed.connect(func():
-						Game.dispatch({"type": "list_action", "card_id": cid, "action": "cancel"})
-						if Game.last_error == "":
-							Game.dispatch({"type": "list_action", "card_id": cid, "action": act_name}))
-				else:
-					b.pressed.connect(Game.dispatch.bind({"type": "list_action", "card_id": cid, "action": act_name}))
+				b.pressed.connect(Game.dispatch.bind({"type": "list_action", "card_id": cid, "action": act_name}))
 				v.add_child(b)
 		if planned:
 			var cb := Style.paper_button(T.t("counterintel.action.cancel"), "card-action-cancel")

@@ -328,6 +328,14 @@ static func rect(color: Color, r: Rect2) -> ColorRect:
 static var _gradients := {}
 
 
+static func clear_caches() -> void:
+	_fonts.clear()
+	_tex_cache.clear()
+	_crop_textures.clear()
+	_materials.clear()
+	_gradients.clear()
+
+
 ## Вертикальный градиент на весь прямоугольник.
 static func gradient(top: Color, bottom: Color, r: Rect2) -> TextureRect:
 	var key := "%s_%s" % [top.to_html(true), bottom.to_html(true)]

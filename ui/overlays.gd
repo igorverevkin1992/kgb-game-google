@@ -4,7 +4,7 @@ class_name Overlays
 const PANEL_W := 860.0
 
 
-static func _overlay(name: String, close_on_click := true) -> Array:
+static func _overlay(name: String, close_on_click := true, on_close := Callable()) -> Array:
 	var root := Control.new()
 	root.name = name + "-overlay"
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -21,7 +21,8 @@ static func _overlay(name: String, close_on_click := true) -> Array:
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.set_meta("scroll_key", name + "-scroll")
 	if close_on_click:
-		sc.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: Game.close())
+		var closer: Callable = on_close if on_close.is_valid() else Game.close
+		sc.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: closer.call())
 	root.add_child(sc)
 	var center := CenterContainer.new()
 	center.custom_minimum_size = Vector2(1600, 900)
@@ -97,7 +98,7 @@ static func difficulty_picker(width: float) -> VBoxContainer:
 # ——— Сводка аналитика ———
 
 static func analyst() -> Control:
-	var o := _overlay("analyst")
+	var o := _overlay("analyst", true, Game.toggle_analyst)
 	var v: VBoxContainer = o[1]
 	var s: Dictionary = Game.state
 	var c: Dictionary = Game.content
@@ -107,7 +108,7 @@ static func analyst() -> Control:
 	var act_def := Campaign.current_act_def(s, c)
 	if not act_def.is_empty():
 		var deadline := Cipher.act_deadline(s, c)
-		var status_str := "выполнена" if s.goal_reached else "срок — неделя %d (сейчас %d)" % [deadline, int(s.week)]
+		var status_str := T.t("analyst.goalDone") if s.goal_reached else T.t("analyst.goalDue", {"due": deadline, "week": int(s.week)})
 		var goal_box := Style.panel(Color(Style.INK, 0.06), 10, Color(Style.INK, 0.25), 1)
 		goal_box.name = "analyst-goal"
 		var gv := Style.vbox(4)
@@ -125,14 +126,14 @@ static func analyst() -> Control:
 		if int(s.get("family", 60)) < fam_crisis + 15:
 			mods.append("Семья: порог кризиса — ниже %d%%" % fam_crisis)
 		if not mods.is_empty():
-			gv.add_child(Style.para("Активные факторы: " + " · ".join(mods), w - 24, Style.mono(), 13, Style.STAMP_RED))
+			gv.add_child(Style.para(T.t("analyst.activeFactors", {"list": " · ".join(mods)}), w - 24, Style.mono(), 13, Style.STAMP_RED))
 		goal_box.add_child(gv)
 		v.add_child(goal_box)
 	for r in Campaign.RISKS:
 		v.add_child(_bar("risk-" + r, T.t("risk." + r), s.risks[r], Campaign.risk_level(s.risks[r], c), T.t("risk.%s.at100" % r)))
 	v.add_child(_bar("centre-trust", T.t("analyst.trust"), s.centre_trust, "trust", ""))
 	var fam_val := int(s.get("family", 60))
-	v.add_child(_bar("family", T.t("analyst.family"), fam_val, "trust", "Ниже %d%% — кризис в семье" % int(Family.cfg(c).crisis_below)))
+	v.add_child(_bar("family", T.t("analyst.family"), fam_val, "trust", T.t("analyst.familyCrisis", {"n": int(Family.cfg(c).crisis_below)})))
 	v.add_child(Style.label(T.t("analyst.fund", {"usd": Fmt.usd(s.fund_usd)}), Style.mono(), 14, Style.INK))
 	var lv := Style.label(T.t("analyst.difficulty", {"level": T.t("difficulty.%s.name" % Difficulty.level_of(s))}), Style.mono(), 14, Style.INK)
 	lv.name = "analyst-difficulty"
@@ -151,7 +152,7 @@ static func analyst() -> Control:
 			if cable_names.size() == 1:
 				lines.append("%s  %s" % [T.t("calendar.week", {"week": w_num}), T.t("event.cable_delivered", {"name": cable_names[0]})])
 			else:
-				lines.append("%s  Поступили документы (%d): %s" % [T.t("calendar.week", {"week": w_num}), cable_names.size(), ", ".join(cable_names)])
+				lines.append("%s  %s" % [T.t("calendar.week", {"week": w_num}), T.t("analyst.cablesBatch", {"n": cable_names.size(), "list": ", ".join(cable_names)})])
 			cable_names.clear()
 	for entry in s.log:
 		if entry.event.get("type", "") == "cable_delivered":
@@ -182,7 +183,7 @@ static func _bar(name: String, title: String, value: int, level: String, at100: 
 	var col := Style.vbox(2)
 	col.name = name
 	var row := Style.hbox(10)
-	var l := Style.label(title, Style.form(), 17, Style.INK)
+	var l := Style.label(title, Style.form(), 17, Style.INK, false)
 	l.custom_minimum_size.x = 228
 	row.add_child(l)
 	var bar_w: float = PANEL_W - 104 - 238 - 118
@@ -199,7 +200,7 @@ static func _bar(name: String, title: String, value: int, level: String, at100: 
 		bar.add_child(Style.rect(Style.STAMP_RED, Rect2(bar_w * th.danger / 100.0, -3, 2, 24)))
 	row.add_child(bar)
 	var lv_tag: String = {"calm": "", "warning": " · трев.", "danger": " · опас.", "trust": ""}[level]
-	var pct := Style.label("%d%%%s" % [value, lv_tag], Style.mono(), 13, Style.STAMP_RED if level == "danger" else Style.INK)
+	var pct := Style.label("%d%%%s" % [value, lv_tag], Style.mono(), 13, Style.STAMP_RED if level == "danger" else Style.INK, false)
 	pct.custom_minimum_size.x = 108
 	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(pct)
@@ -364,7 +365,7 @@ static func reset_service() -> void:
 
 
 static func service() -> Control:
-	var o := _overlay("service-folder")
+	var o := _overlay("service-folder", true, Game.close_service)
 	var v: VBoxContainer = o[1]
 	_title(v, T.t("service.title"), T.t("service.stamp"))
 	var tabs := Style.hbox(8)
@@ -383,7 +384,7 @@ static func service() -> Control:
 		_settings_tab(v)
 	var row := Style.flow(10)
 	var close := Style.paper_button("%s  [Esc]" % T.t("desk.back"), "service-close")
-	close.pressed.connect(Game.close)
+	close.pressed.connect(Game.close_service)
 	row.add_child(close)
 	var menu := Style.paper_button(T.t("service.menu"), "service-menu")
 	menu.pressed.connect(Game.open_menu)
@@ -452,7 +453,7 @@ static func _saves_tab(v: VBoxContainer) -> void:
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
 		var ask_ow := _confirm_overwrite == slot
-		var wb := Style.button("Перезаписать?" if ask_ow else T.t("saves.write"), "save-" + slot,
+		var wb := Style.button(T.t("saves.overwriteConfirm") if ask_ow else T.t("saves.write"), "save-" + slot,
 			Style.PAPER if ask_ow else Style.INK, Style.STAMP_RED if ask_ow else Color(0, 0, 0, 0), Style.STAMP_RED if ask_ow else Style.INK)
 		wb.disabled = iron
 		wb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -476,7 +477,7 @@ static func _saves_tab(v: VBoxContainer) -> void:
 		row.add_child(ld)
 		if not info.is_empty() and not iron:
 			var ask_del := _confirm_delete == slot
-			var del := Style.button("Удалить?" if ask_del else "Стереть", "delete-" + slot,
+			var del := Style.button(T.t("saves.deleteConfirm") if ask_del else T.t("saves.delete"), "delete-" + slot,
 				Style.PAPER if ask_del else Style.STAMP_RED, Style.STAMP_RED if ask_del else Color(0, 0, 0, 0), Style.STAMP_RED)
 			del.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			del.pressed.connect(func():
@@ -676,7 +677,7 @@ static func act1_intro() -> Control:
 ## «Доложить о завершении фазы»: что останется непрожитым — решения, задания Центра, разговоры
 ## и документы оставшихся недель (те же правила, что у движка, Campaign.skipped_if_closed).
 static func close_act() -> Control:
-	var o := _overlay("close-act-sheet")
+	var o := _overlay("close-act-sheet", true, Game.close_close_preview)
 	var v: VBoxContainer = o[1]
 	var s: Dictionary = Game.state
 	var sk := Campaign.skipped_if_closed(s, Game.content)
@@ -689,7 +690,9 @@ static func close_act() -> Control:
 		var lst := Style.vbox(4)
 		lst.name = "close-skipped"
 		for d in sk.decisions:
-			lst.add_child(Style.para(T.t("close.decision", {"title": T.loc(d.title), "week": int(d.trigger.week)}), PANEL_W - 104, Style.mono(), 14, Style.STAMP_RED))
+			var dw := int(d.trigger.week)
+			var txt := T.t("close.decision", {"title": T.loc(d.title), "week": dw}) if dw > 0 else ("• %s" % T.loc(d.title))
+			lst.add_child(Style.para(txt, PANEL_W - 104, Style.mono(), 14, Style.STAMP_RED))
 		for t in sk.tasks:
 			lst.add_child(Style.para(T.t("close.task", {"title": T.loc(t.title), "week": int(t.week)}), PANEL_W - 104, Style.mono(), 14, Style.STAMP_RED))
 		for d in sk.conversations:
@@ -702,7 +705,7 @@ static func close_act() -> Control:
 	go.pressed.connect(Game.confirm_close_act)
 	row.add_child(go)
 	var back := Style.paper_button(T.t("close.back"), "close-act-back")
-	back.pressed.connect(Game.close)
+	back.pressed.connect(Game.close_close_preview)
 	row.add_child(back)
 	v.add_child(row)
 	return o[0]

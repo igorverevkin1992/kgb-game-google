@@ -79,7 +79,7 @@ static func _prep(s: Dictionary, p: Dictionary, e: Dictionary) -> Control:
 			var row := Style.hbox(8)
 			row.add_child(Style.stamp(T.t("polygraph.prepDone"), Style.STAMP_RED, 12, -2))
 			if Polygraph.unprep_error(s, o.prep_id) == "":
-				var ub := Style.paper_button("Отменить", "prep-undo-" + o.prep_id)
+				var ub := Style.paper_button(T.t("polygraph.cancelPrep"), "prep-undo-" + o.prep_id)
 				ub.pressed.connect(Game.dispatch.bind({"type": "polygraph_unprep", "prep_id": o.prep_id}))
 				row.add_child(ub)
 			box.add_child(row)
@@ -130,7 +130,7 @@ static func _tape(s: Dictionary, p: Dictionary, e: Dictionary) -> Control:
 	if x != null and x.rehearsal:
 		var ban := Style.panel(Color("#5c4616", 0.9), 8, Style.OCHRE, 2)
 		ban.name = "polygraph-rehearsal-banner"
-		ban.add_child(Style.label("РЕПЕТИЦИЯ — БЕЗ ПОСЛЕДСТВИЙ ДЛЯ КАМПАНИИ", Style.form(true), 14, Style.PAPER_LIGHT))
+		ban.add_child(Style.label(T.t("polygraph.rehearsalBanner"), Style.form(true), 14, Style.PAPER_LIGHT))
 		v.add_child(ban)
 	var head := Style.hbox(16)
 	var title := T.t("polygraph.tapeRehearsal") if x != null and x.rehearsal else T.t("polygraph.tape")

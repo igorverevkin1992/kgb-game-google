@@ -67,7 +67,7 @@ static func build() -> Control:
 		v.add_child(verdict)
 		var row := Style.flow(10)
 		var ask := mism > 0 and _confirm_accept
-		var acc := Style.button("Точно принять подставу?" if ask else T.t("package.accept"), "package-accept",
+		var acc := Style.button(T.t("package.confirmAccept") if ask else T.t("package.accept"), "package-accept",
 			Style.PAPER if ask else Style.INK, Style.STAMP_RED if ask else Color(0, 0, 0, 0), Style.STAMP_RED if ask else Style.INK)
 		acc.pressed.connect(func():
 			if mism > 0 and not _confirm_accept:

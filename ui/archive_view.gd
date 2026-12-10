@@ -92,11 +92,8 @@ static func build() -> Control:
 	Style.paper(p, "form")
 	var v := Style.vbox(14)
 	if Game.return_to_epilogue and not Archive.epilogue(s, c).is_empty():
-		var back_ep := Style.paper_button("« Вернуться к эпилогу", "archive-back-epilogue")
-		back_ep.pressed.connect(func():
-			Game.return_to_epilogue = false
-			Game.close()
-			Game.set_epilogue_page(0))
+		var back_ep := Style.paper_button(T.t("archive.backEpilogue"), "archive-back-epilogue")
+		back_ep.pressed.connect(Game.return_to_epilogue_view)
 		v.add_child(back_ep)
 	var head := Style.hbox(16)
 	var title := Style.para(T.loc(cur.title), RIGHT_W - 260, Style.serif(true), 26, Style.INK)

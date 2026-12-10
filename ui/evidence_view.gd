@@ -10,12 +10,7 @@ const TOP := 76.0
 const H := 660.0
 
 
-static func build() -> Control:
-	var s: Dictionary = Game.state
-	var c: Dictionary = Game.content
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(ModuleView.header(T.t("module.evidence.name"), T.t("evidence.note")))
+static func ordered_items(s: Dictionary, c: Dictionary) -> Array:
 	var items: Array = Evidence.arrived(s, c)
 	items.reverse()  # свежие сверху
 	# Недоосмотренные предметы — вверху списка.
@@ -26,10 +21,25 @@ static func build() -> Control:
 			unfinished.append(it)
 		else:
 			finished.append(it)
-	items = unfinished + finished
+	return unfinished + finished
+
+
+static func current_item(s: Dictionary, c: Dictionary) -> Dictionary:
+	var items := ordered_items(s, c)
 	var cur := Evidence.by_id(c, Game.evidence_selected)
 	if cur.is_empty() or not items.has(cur):
-		cur = items[0] if not items.is_empty() else {}
+		return items[0] if not items.is_empty() else {}
+	return cur
+
+
+static func build() -> Control:
+	var s: Dictionary = Game.state
+	var c: Dictionary = Game.content
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(ModuleView.header(T.t("module.evidence.name"), T.t("evidence.note")))
+	var items := ordered_items(s, c)
+	var cur := current_item(s, c)
 
 	var scroll := ScrollContainer.new()
 	scroll.position = Vector2(28, TOP)
@@ -154,7 +164,7 @@ static func _item(s: Dictionary, it: Dictionary) -> Control:
 			note.name = "evidence-note-" + did
 			dv.add_child(note)
 	if found_clue and Game.act() >= Modules.unlock_act("mice"):
-		var to_board := Style.button("К доске мотивов [2]", "evidence-to-board", Style.INK, Style.PAPER, Style.PAPER, 14)
+		var to_board := Style.button(T.t("evidence.toBoard"), "evidence-to-board", Style.INK, Style.PAPER, Style.PAPER, 14)
 		to_board.pressed.connect(Game.open.bind("mice"))
 		dv.add_child(to_board)
 	sc.add_child(v)

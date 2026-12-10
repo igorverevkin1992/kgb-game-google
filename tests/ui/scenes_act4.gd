@@ -44,3 +44,25 @@ func scene_restrain() -> void:
 	await press("restrain-" + CAL)
 	eq(Game.state.agents[CAL].lifestyle, 60)
 	ok(not exists("restrain-" + CAL), "раз в неделю")
+
+
+## Фильтры карточек, прямое переключение меры в Пульте и ввод суммы в Финансах.
+func scene_filters_direct_switch_and_finance_input() -> void:
+	var s := H.act4_state()
+	Game.reset_for_test(s)
+	await frames(3)
+	await key(KEY_6)
+	await press("card-card_k_officer")
+	await press("card-action-arrest")
+	eq(ArrestWindow.status(Game.state, "card_k_officer"), "arrest", "запланирован арест")
+	await press("card-action-natural")
+	eq(ArrestWindow.status(Game.state, "card_k_officer"), "prep", "прямое переключение на естественный провал")
+	await press("list-filter-howard")
+	eq(Game.counterintel_filter, "howard", "фильтр «Ховард» активен")
+	await key(KEY_4)
+	ok(exists("amount-input"), "поле прямого ввода суммы в Финансах")
+	var inp: LineEdit = node("amount-input")
+	inp.text = "2500"
+	inp.text_changed.emit("2500")
+	eq(int(Game.finance_form_for(CAL).amount), 2500, "H3: ввод обновляет сумму формы сразу")
+

@@ -78,7 +78,7 @@ func scene_mice_dossiers_and_sog_marks() -> void:
 	await key(KEY_2)
 	has_text("dossier-tar_vargas_ellen", "Элен Варгас")
 	has_text("dossier-tar_calloway_martin", "нет данных")
-	ok(exists("board-new") or true)
+	ok(exists("dossier-tar_vargas_ellen"), "досье Варгас на доске")
 
 
 func scene_week_flow_and_analyst() -> void:

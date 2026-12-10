@@ -343,6 +343,9 @@ static func _polygraph(ctx: Dictionary) -> void:
 					if rest != "":
 						bad.append(rest)
 					_push(ctx, "error", "polygraph", "Непонятная формула: %s. Допустимо: %s, числа, >= <= == < > + - ( )" % [", ".join(bad), ", ".join(allowed)], where + ".pass_formula", id)
+		var critical_n: int = exam.question_sequence.filter(func(q): return q.category == "relevant_critical").size()
+		if exam.rationalizations.size() < critical_n:
+			_push(ctx, "error", "polygraph", "Объяснений волнения (%d) меньше, чем значимых вопросов (%d)" % [exam.rationalizations.size(), critical_n], "rationalizations", id)
 		if not exam.prep_options.any(func(o): return o.kind == "strategy" and o.archetype == exam.examiner_profile.archetype):
 			_push(ctx, "error", "polygraph", "Нет стратегии поведения под экзаменатора «%s»" % exam.examiner_profile.archetype, "prep_options", id)
 		# Проходимость: с лучшей подготовкой на все пункты — обязательно; вслепую — желательно.
@@ -639,7 +642,7 @@ static func _age16_compile(p: String) -> RegEx:
 
 
 static func _item_id(item: Dictionary) -> String:
-	for k in ["target_id", "clue_id", "cable_id", "op_id", "exam_id", "request_id", "dialog_id", "decision_id", "card_id", "id"]:
+	for k in ["target_id", "clue_id", "cable_id", "op_id", "exam_id", "request_id", "dialog_id", "decision_id", "card_id", "item_id", "task_id", "step_id", "view", "id"]:
 		if item.has(k):
 			return str(item[k])
 	return ""
@@ -850,6 +853,9 @@ static func _act2(ctx: Dictionary) -> void:
 			var out: String = o.effects.get("operative_out", "")
 			if out != "" and not op_ids.has(out):
 				_push(ctx, "error", "decisions", "Вариант выводит из работы несуществующего оперработника «%s»" % out, "%s.options" % id, id)
+			var away: String = o.effects.get("away_operative", "")
+			if away != "" and not op_ids.has(away):
+				_push(ctx, "error", "decisions", "Вариант отправляет в командировку несуществующего оперработника «%s»" % away, "%s.options" % id, id)
 	for cue in c.cues:
 		if not cue.variants.is_empty() and cue.kind != "tail":
 			_push(ctx, "warning", "technique", "Варианты описания нужны только приметам хвоста (смена одежды)", cue.tag, "", "map/cues.json")
@@ -949,8 +955,10 @@ static func _act3(ctx: Dictionary) -> void:
 		if need != "" and not op_ids.has(need):
 			_push(ctx, "error", "dialog", "Встреча назначается несуществующим выходом «%s»" % need, "%s.requires_op" % d.dialog_id, d.dialog_id)
 	for d in c.decisions:
-		if d.trigger.flag != "" and not flags_known.has(d.trigger.flag) and not ArrestWindow.ENGINE_FLAGS.has(d.trigger.flag):
-			_push(ctx, "error", "decisions", "Решение ждёт флаг «%s», который ничто не ставит" % d.trigger.flag, "%s.trigger.flag" % d.decision_id, d.decision_id)
+		var req_fl: Array = ([] if d.trigger.flag == "" else [d.trigger.flag]) + d.trigger.get("flags_all", []) + d.trigger.get("forbid_flags", [])
+		for f in req_fl:
+			if not flags_known.has(f) and not ArrestWindow.ENGINE_FLAGS.has(f):
+				_push(ctx, "error", "decisions", "Решение ждёт флаг «%s», который ничто не ставит" % f, "%s.trigger" % d.decision_id, d.decision_id)
 		for o in d.options:
 			var lt: String = o.effects.get("loyalty_target", "")
 			if lt != "" and not target_ids.has(lt):
