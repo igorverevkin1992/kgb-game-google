@@ -73,7 +73,7 @@ static func label(text: String, font: Font = null, size := 16, color := PAPER, s
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_override("font", font if font != null else form())
-	l.add_theme_font_size_override("font_size", fs(size) if scalable else size)
+	l.add_theme_font_size_override("font_size", fs(size) if scalable else maxi(size, 13))
 	l.add_theme_color_override("font_color", readable(color))
 	return l
 
@@ -118,13 +118,15 @@ static func button(text: String, name := "", fg := PAPER, bg := Color(0, 0, 0, 0
 	if name != "":
 		b.name = name
 	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font", mono())
 	b.add_theme_font_size_override("font_size", fs(size))
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(state, fg)
 	b.add_theme_color_override("font_disabled_color", Color(fg, 0.55))
 	b.add_theme_stylebox_override("normal", box(bg, border, 1, 0, 8))
-	b.add_theme_stylebox_override("hover", box(Color(bg.lightened(0.15), maxf(bg.a, 0.35)), border, 1, 0, 8))
+	var hover_bg := Color(fg, 0.14) if bg.a <= 0.01 else Color(bg.lightened(0.15), maxf(bg.a, 0.35))
+	b.add_theme_stylebox_override("hover", box(hover_bg, border, 1, 0, 8))
 	b.add_theme_stylebox_override("pressed", box(Color(fg, 0.25), border, 1, 0, 8))
 	b.add_theme_stylebox_override("disabled", box(Color(bg, bg.a * 0.4), Color(border, 0.3), 1, 0, 8))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())

@@ -36,6 +36,7 @@ static func _overlay(name: String, close_on_click := true) -> Array:
 	var panel := PanelContainer.new()
 	panel.name = name
 	panel.add_theme_stylebox_override("panel", sb)
+	Style.paper(panel, "form")
 	var pad := MarginContainer.new()
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_theme_constant_override("margin_top", 24)
@@ -60,6 +61,11 @@ static func _title(v: VBoxContainer, title: String, stamp: String) -> void:
 
 static func _h3(text: String) -> Label:
 	return Style.label(text.to_upper(), Style.form(true), 17, Style.INK)
+
+
+static func _toggle_btn(on: bool, name: String) -> Button:
+	return Style.button(T.t("settings.on") if on else T.t("settings.off"), name,
+		Style.PAPER if on else Style.INK, Style.INK if on else Color(0, 0, 0, 0), Style.INK)
 
 
 ## Выбор уровня сложности для новой игры: три кнопки и описание выбранного уровня с числами.
@@ -94,62 +100,141 @@ static func analyst() -> Control:
 	var o := _overlay("analyst")
 	var v: VBoxContainer = o[1]
 	var s: Dictionary = Game.state
+	var c: Dictionary = Game.content
+	var w := PANEL_W - 104
 	_title(v, T.t("analyst.title"), T.t("analyst.stamp"))
+	# Задача фазы, срок и активные факторы обстановки.
+	var act_def := Campaign.current_act_def(s, c)
+	if not act_def.is_empty():
+		var deadline := Cipher.act_deadline(s, c)
+		var status_str := "выполнена" if s.goal_reached else "срок — неделя %d (сейчас %d)" % [deadline, int(s.week)]
+		var goal_box := Style.panel(Color(Style.INK, 0.06), 10, Color(Style.INK, 0.25), 1)
+		goal_box.name = "analyst-goal"
+		var gv := Style.vbox(4)
+		gv.add_child(Style.para("%s «%s» · %s" % [Fmt.op_phase(s.act), T.loc(Campaign.act_text(s, act_def, "title")), status_str], w - 24, Style.form(true), 16, Style.INK))
+		var mods: Array = []
+		if s.flags.has(ArrestWindow.ANLACE_FLAG):
+			mods.append("ФБР: опергруппа «Анлейс»")
+		if s.flags.has(ArrestWindow.CASCADE_FLAG):
+			mods.append("Лэнгли: «драконовские меры»")
+		if int(s.risks.treasury) >= 100 or s.flags.has("treasury_audit"):
+			mods.append("Проверка Минфина: поиск в Лэнгли ускорен вдвое")
+		if not s.get("lies", []).is_empty():
+			mods.append("Непроверенных приписок в докладах: %d" % s.lies.size())
+		var fam_crisis := int(Family.cfg(c).crisis_below)
+		if int(s.get("family", 60)) < fam_crisis + 15:
+			mods.append("Семья: порог кризиса — ниже %d%%" % fam_crisis)
+		if not mods.is_empty():
+			gv.add_child(Style.para("Активные факторы: " + " · ".join(mods), w - 24, Style.mono(), 13, Style.STAMP_RED))
+		goal_box.add_child(gv)
+		v.add_child(goal_box)
 	for r in Campaign.RISKS:
-		v.add_child(_bar("risk-" + r, T.t("risk." + r), s.risks[r], Campaign.risk_level(s.risks[r], Game.content), T.t("risk.%s.at100" % r)))
+		v.add_child(_bar("risk-" + r, T.t("risk." + r), s.risks[r], Campaign.risk_level(s.risks[r], c), T.t("risk.%s.at100" % r)))
 	v.add_child(_bar("centre-trust", T.t("analyst.trust"), s.centre_trust, "trust", ""))
-	v.add_child(_bar("family", T.t("analyst.family"), int(s.get("family", 60)), "trust", ""))
+	var fam_val := int(s.get("family", 60))
+	v.add_child(_bar("family", T.t("analyst.family"), fam_val, "trust", "Ниже %d%% — кризис в семье" % int(Family.cfg(c).crisis_below)))
 	v.add_child(Style.label(T.t("analyst.fund", {"usd": Fmt.usd(s.fund_usd)}), Style.mono(), 14, Style.INK))
 	var lv := Style.label(T.t("analyst.difficulty", {"level": T.t("difficulty.%s.name" % Difficulty.level_of(s))}), Style.mono(), 14, Style.INK)
 	lv.name = "analyst-difficulty"
 	v.add_child(lv)
 	v.add_child(_h3(T.t("analyst.journal")))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(w, 230)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var journal := Style.vbox(3)
 	journal.name = "journal"
 	var lines: Array = []
+	var cable_names: Array = []
+	var cable_week := 0
+	var flush_cables := func(w_num: int):
+		if not cable_names.is_empty():
+			if cable_names.size() == 1:
+				lines.append("%s  %s" % [T.t("calendar.week", {"week": w_num}), T.t("event.cable_delivered", {"name": cable_names[0]})])
+			else:
+				lines.append("%s  Поступили документы (%d): %s" % [T.t("calendar.week", {"week": w_num}), cable_names.size(), ", ".join(cable_names)])
+			cable_names.clear()
 	for entry in s.log:
+		if entry.event.get("type", "") == "cable_delivered":
+			if not cable_names.is_empty() and int(entry.week) != cable_week:
+				flush_cables.call(cable_week)
+			cable_week = int(entry.week)
+			cable_names.append(T.loc(Campaign.cable_by_id(c, entry.event.cable_id).subject))
+			continue
+		flush_cables.call(cable_week)
 		var text := _event_text(entry.event)
 		if text != "":
 			lines.append("%s  %s" % [T.t("calendar.week", {"week": entry.week}), text])
+	flush_cables.call(cable_week)
 	lines.reverse()
-	for line in lines.slice(0, 12):
-		journal.add_child(Style.para(line, PANEL_W - 104, Style.mono(), 13, Style.INK))
-	v.add_child(journal)
+	for line in lines.slice(0, 35):
+		journal.add_child(Style.para(line, w - 16, Style.mono(), 13, Style.INK))
+	sc.add_child(journal)
+	v.add_child(sc)
+	var frow := Style.hbox(12)
+	var close := Style.paper_button("%s  [Esc]" % T.t("board.close"), "analyst-close")
+	close.pressed.connect(Game.toggle_analyst)
+	frow.add_child(close)
+	v.add_child(frow)
 	return o[0]
 
 
 static func _bar(name: String, title: String, value: int, level: String, at100: String) -> Control:
 	var col := Style.vbox(2)
 	col.name = name
-	var row := Style.hbox(12)
+	var row := Style.hbox(10)
 	var l := Style.label(title, Style.form(), 17, Style.INK)
-	l.custom_minimum_size.x = 240
+	l.custom_minimum_size.x = 228
 	row.add_child(l)
+	var bar_w: float = PANEL_W - 104 - 238 - 118
 	var bar := Control.new()
-	bar.custom_minimum_size = Vector2(PANEL_W - 104 - 252, 18)
+	bar.custom_minimum_size = Vector2(bar_w, 18)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var w: float = bar.custom_minimum_size.x
-	bar.add_child(Style.rect(Color(Style.INK, 0.12), Rect2(0, 0, w, 18)))
-	var color: Color = {"calm": Color("#6b7356"), "warning": Style.OCHRE, "danger": Style.STAMP_RED, "trust": Color("#3d5a73")}[level]
-	bar.add_child(Style.rect(color, Rect2(0, 0, w * value / 100.0, 18)))
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.add_child(Style.rect(Color(Style.INK, 0.14), Rect2(0, 0, bar_w, 18)))
+	var color: Color = {"calm": Color("#5d6a49"), "warning": Style.OCHRE_DARK, "danger": Style.STAMP_RED, "trust": Color("#36546e")}[level]
+	bar.add_child(Style.rect(color, Rect2(0, 0, bar_w * value / 100.0, 18)))
 	if level != "trust":
 		var th: Dictionary = Game.content.balance.thresholds
-		bar.add_child(Style.rect(Style.OCHRE_DARK, Rect2(w * th.warning / 100.0, -3, 2, 24)))
-		bar.add_child(Style.rect(Style.STAMP_RED, Rect2(w * th.danger / 100.0, -3, 2, 24)))
-	var pct := Style.label("%d%%" % value, Style.mono(), 12, Style.INK)
-	pct.position = Vector2(w - 44, 0)
-	bar.add_child(pct)
+		bar.add_child(Style.rect(Style.OCHRE_DARK, Rect2(bar_w * th.warning / 100.0, -3, 2, 24)))
+		bar.add_child(Style.rect(Style.STAMP_RED, Rect2(bar_w * th.danger / 100.0, -3, 2, 24)))
 	row.add_child(bar)
+	var lv_tag: String = {"calm": "", "warning": " · трев.", "danger": " · опас.", "trust": ""}[level]
+	var pct := Style.label("%d%%%s" % [value, lv_tag], Style.mono(), 13, Style.STAMP_RED if level == "danger" else Style.INK)
+	pct.custom_minimum_size.x = 108
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(pct)
 	col.add_child(row)
 	if at100 != "":
-		var note := Style.label(at100, Style.form(), 13, Color(Style.INK, 0.7))
-		note.custom_minimum_size.x = PANEL_W - 104
+		var note := Style.para(at100, PANEL_W - 104, Style.form(), 13, Color(Style.INK, 0.72))
 		col.add_child(note)
 	return col
 
 
 static func _tname(id: String) -> String:
 	return T.loc(Campaign.target_by_id(Game.content, id).get("name", {"ru": id}))
+
+
+static func _reason_ru(reason: String) -> String:
+	const MAP := {
+		"quiet_week": "спокойная неделя", "op_exit": "выход в город", "tail_missed": "пропущена наружка",
+		"outside_25_miles": "за 25-мильной зоной", "site_reuse": "повторная точка",
+		"forged_directive": "подложная директива", "directive_exposed": "раскрыта провокация",
+		"directive_false_alarm": "лишний запрос", "report": "доклад в Центр", "lie_uncovered": "вскрыта приписка",
+		"no_progress": "нет прогресса по фазе", "act_overdue": "просрочка фазы", "analysis_rejected": "возврат заключения",
+		"analysis_hint": "подсказка Центра", "task": "задание Центра", "task_overdue": "сорвано задание",
+		"resolution": "резолюция", "decision": "решение", "letter": "письмо домой", "no_reply": "нет ответа домой",
+		"meeting": "встреча", "ctr": "форма 4789", "structuring": "дробление", "lifestyle": "образ жизни агента",
+		"arrest": "арест по «Списку»", "natural_arrest": "естественный провал", "operational_game": "оперативная игра",
+		"cascade": "каскад в Лэнгли", "quota_met": "квота выполнена", "quota_failed": "квота сорвана",
+		"quota_contested": "спор по квоте", "polygraph": "полиграф", "fake_arrested": "арест подделки",
+		"fbi_at_package_drop": "ФБР у тайника", "request": "ходатайство", "weekly": "обстановка",
+	}
+	return MAP.get(reason, "")
+
+
+static func _with_reason(base: String, e: Dictionary) -> String:
+	var r := _reason_ru(str(e.get("reason", "")))
+	return "%s (%s)" % [base, r] if r != "" else base
 
 
 static func _event_text(e: Dictionary) -> String:
@@ -168,9 +253,11 @@ static func _event_text(e: Dictionary) -> String:
 		"op_resolved":
 			return T.t("event.op_" + e.outcome, {"name": T.loc(Campaign.op_by_id(c, e.op_id).title)})
 		"risk_changed":
-			return T.t("event.risk_changed", {"risk": T.t("risk." + e.risk), "from": e.from, "to": e.to})
+			return _with_reason(T.t("event.risk_changed", {"risk": T.t("risk." + e.risk), "from": e.from, "to": e.to}), e)
 		"trust_changed":
-			return T.t("event.trust_changed", {"from": e.from, "to": e.to})
+			return _with_reason(T.t("event.trust_changed", {"from": e.from, "to": e.to}), e)
+		"family_changed":
+			return _with_reason("%s: с %d%% до %d%%" % [T.t("analyst.family"), int(e.from), int(e.to)], e)
 		"lie_uncovered":
 			return T.t("event.lie_uncovered", {"week": e.lie_week})
 		"act_completed":
@@ -183,6 +270,27 @@ static func _event_text(e: Dictionary) -> String:
 			return T.t("event.request_" + ("granted" if e.granted else "refused"), {"name": T.loc(Cipher.request_by_id(c, e.request_id).title)})
 		"decision_made":
 			return T.t("event.decision_made", {"name": T.loc(Decisions.by_id(c, e.decision_id).get("title", {"ru": e.decision_id}))})
+		"task_arrived":
+			return "%s: «%s»" % [T.t("task.kicker"), T.loc(CentreTasks.by_id(c, e.task_id).get("title", {"ru": e.task_id}))]
+		"task_answered":
+			var tk := T.loc(CentreTasks.by_id(c, e.task_id).get("title", {"ru": e.task_id}))
+			return "%s «%s»: %s" % [T.t("task.kicker"), tk, T.t("task.status.done") if int(e.get("wrong", 0)) == 0 else T.t("task.status.partial", {"n": int(e.wrong)})]
+		"task_failed":
+			return "%s «%s»: %s" % [T.t("task.kicker"), T.loc(CentreTasks.by_id(c, e.task_id).get("title", {"ru": e.task_id})), T.t("task.status.failed")]
+		"document_resolved":
+			return "Резолюция: «%s»" % T.loc(Campaign.cable_by_id(c, e.cable_id).get("subject", {"ru": e.cable_id}))
+		"document_unanswered":
+			return "Резолюция не наложена в срок: «%s»" % T.loc(Campaign.cable_by_id(c, e.cable_id).get("subject", {"ru": e.cable_id}))
+		"letter_replied":
+			return "Отправлен ответ на письмо: «%s»" % T.loc(Campaign.cable_by_id(c, e.cable_id).get("subject", {"ru": e.cable_id}))
+		"letter_unanswered":
+			return "Письмо из дома осталось без ответа"
+		"analysis_approved":
+			return "Утверждено заключение: %s" % _tname(e.target_id)
+		"analysis_rejected":
+			return "Возвращено заключение: %s" % _tname(e.target_id)
+		"evidence_found":
+			return "Осмотр вещдока: «%s»" % T.loc(Evidence.by_id(c, e.item_id).get("title", {"ru": e.item_id}))
 		"contact_established":
 			return T.t("event.contact_established", {"name": _tname(e.target_id)})
 		"operative_report":
@@ -240,6 +348,8 @@ static func _event_text(e: Dictionary) -> String:
 
 static var service_tab := "saves"
 static var _confirm_new := false
+static var _confirm_overwrite := ""
+static var _confirm_delete := ""
 static var _ironman_choice := false
 static var _load_error := ""
 
@@ -247,6 +357,8 @@ static var _load_error := ""
 ## Служебная папка открывается заново: без прежней ошибки загрузки и начатого подтверждения.
 static func reset_service() -> void:
 	_confirm_new = false
+	_confirm_overwrite = ""
+	_confirm_delete = ""
 	_ironman_choice = false
 	_load_error = ""
 
@@ -261,6 +373,7 @@ static func service() -> Control:
 		var b := Style.button(T.t("service.tab." + tab), "service-tab-" + tab, Style.PAPER if on else Style.INK, Style.INK if on else Color(0, 0, 0, 0), Style.INK)
 		b.pressed.connect(func():
 			service_tab = tab
+			Game.sfx("click")
 			Game.changed.emit())
 		tabs.add_child(b)
 	v.add_child(tabs)
@@ -268,7 +381,7 @@ static func service() -> Control:
 		_saves_tab(v)
 	else:
 		_settings_tab(v)
-	var row := Style.hbox(12)
+	var row := Style.flow(10)
 	var close := Style.paper_button("%s  [Esc]" % T.t("desk.back"), "service-close")
 	close.pressed.connect(Game.close)
 	row.add_child(close)
@@ -280,8 +393,9 @@ static func service() -> Control:
 		var quit := Style.paper_button(T.t("service.quit"), "service-quit")
 		quit.pressed.connect(Game.quit_game)
 		row.add_child(quit)
-		row.add_child(Style.para(T.t("service.quitHint"), 260, Style.mono(), 12, Color(Style.INK, 0.6)))
 	v.add_child(row)
+	if not OS.has_feature("web"):
+		v.add_child(Style.para(T.t("service.quitHint"), PANEL_W - 104, Style.mono(), 12, Color(Style.INK, 0.65)))
 	return o[0]
 
 
@@ -301,37 +415,80 @@ static func _slot_label(info: Dictionary) -> String:
 static func _saves_tab(v: VBoxContainer) -> void:
 	var st = Game.storage
 	var iron := Campaign.is_ironman(Game.state)
+	var w := PANEL_W - 104
 	var box := Style.vbox(8)
 	box.name = "saves"
 	var auto := Game.slot_info(Saves.AUTOSAVE)
 	var head := T.t("saves.ironmanOn") if iron else T.t("saves.autosave")
-	var auto_l := Style.para("%s %s" % [head, _slot_label(auto) if not auto.is_empty() else ""], PANEL_W - 104, Style.mono(), 14, Style.INK)
+	var auto_l := Style.para("%s %s" % [head, _slot_label(auto) if not auto.is_empty() else ""], w, Style.mono(), 14, Style.INK)
 	auto_l.name = "autosave-info"
 	box.add_child(auto_l)
-	var total := Style.para(T.t("saves.playTotal", {"time": Fmt.duration(Game.play_seconds())}), PANEL_W - 104, Style.mono(), 14, Style.INK)
+	var total := Style.para(T.t("saves.playTotal", {"time": Fmt.duration(Game.play_seconds())}), w, Style.mono(), 14, Style.INK)
 	total.name = "play-time"
 	box.add_child(total)
 
-	box.add_child(_h3(T.t("saves.manual")))
+	box.add_child(_h3("%s  [F5 / F9]" % T.t("saves.manual")))
+	var qs := Game.slot_info(Game.QUICKSAVE)
+	if not qs.is_empty():
+		var qrow := Style.hbox(10)
+		qrow.name = "slot-quicksave"
+		var ql := Style.para("[F5]  %s" % _slot_label(qs), w - 210, Style.mono(), 14, Style.INK)
+		ql.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		qrow.add_child(ql)
+		var qld := Style.paper_button(T.t("saves.load"), "load-quicksave")
+		qld.disabled = iron
+		qld.pressed.connect(func():
+			_load_error = Game.load_game(Game.QUICKSAVE)
+			if _load_error != "":
+				Game.changed.emit())
+		qrow.add_child(qld)
+		box.add_child(qrow)
 	for i in Saves.MANUAL_SLOTS.size():
 		var slot: String = Saves.MANUAL_SLOTS[i]
 		var info := Game.slot_info(slot)
-		var row := Style.hbox(12)
+		var row := Style.hbox(8)
 		row.name = "slot-" + slot
-		var l := Style.label("%s   %s" % [T.t("saves.slot", {"n": i + 1}), _slot_label(info) if not info.is_empty() else T.t("saves.empty")], Style.mono(), 14, Style.INK)
+		var l := Style.para("%s   %s" % [T.t("saves.slot", {"n": i + 1}), _slot_label(info) if not info.is_empty() else T.t("saves.empty")], w - 310, Style.mono(), 14, Style.INK)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
-		var w := Style.paper_button(T.t("saves.write"), "save-" + slot)
-		w.disabled = iron
-		w.pressed.connect(func(): Game.save_to_slot(slot))
-		row.add_child(w)
+		var ask_ow := _confirm_overwrite == slot
+		var wb := Style.button("Перезаписать?" if ask_ow else T.t("saves.write"), "save-" + slot,
+			Style.PAPER if ask_ow else Style.INK, Style.STAMP_RED if ask_ow else Color(0, 0, 0, 0), Style.STAMP_RED if ask_ow else Style.INK)
+		wb.disabled = iron
+		wb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		wb.pressed.connect(func():
+			if not info.is_empty() and _confirm_overwrite != slot:
+				_confirm_overwrite = slot
+				_confirm_delete = ""
+				Game.sfx("click")
+				Game.changed.emit()
+				return
+			_confirm_overwrite = ""
+			Game.save_to_slot(slot))
+		row.add_child(wb)
 		var ld := Style.paper_button(T.t("saves.load"), "load-" + slot)
 		ld.disabled = iron or info.is_empty()
+		ld.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		ld.pressed.connect(func():
 			_load_error = Game.load_game(slot)
 			if _load_error != "":
 				Game.changed.emit())
 		row.add_child(ld)
+		if not info.is_empty() and not iron:
+			var ask_del := _confirm_delete == slot
+			var del := Style.button("Удалить?" if ask_del else "Стереть", "delete-" + slot,
+				Style.PAPER if ask_del else Style.STAMP_RED, Style.STAMP_RED if ask_del else Color(0, 0, 0, 0), Style.STAMP_RED)
+			del.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			del.pressed.connect(func():
+				if _confirm_delete != slot:
+					_confirm_delete = slot
+					_confirm_overwrite = ""
+					Game.sfx("click")
+					Game.changed.emit()
+					return
+				_confirm_delete = ""
+				Game.delete_slot(slot))
+			row.add_child(del)
 		box.add_child(row)
 
 	box.add_child(_h3(T.t("saves.checkpoints")))
@@ -346,11 +503,12 @@ static func _saves_tab(v: VBoxContainer) -> void:
 			var info := Game.slot_info(slot)
 			if info.is_empty():
 				continue
-			var row := Style.hbox(12)
-			var l := Style.label(_slot_label(info), Style.mono(), 14, Style.INK)
+			var row := Style.hbox(10)
+			var l := Style.para(_slot_label(info), w - 140, Style.mono(), 14, Style.INK)
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(l)
 			var ld := Style.paper_button(T.t("saves.load"), "load-" + slot)
+			ld.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			ld.pressed.connect(func():
 				_load_error = Game.load_game(slot)
 				if _load_error != "":
@@ -361,7 +519,7 @@ static func _saves_tab(v: VBoxContainer) -> void:
 			cps.add_child(Style.label(T.t("saves.noCheckpoints"), Style.mono(), 14, Style.INK))
 		box.add_child(cps)
 	if _load_error != "":
-		box.add_child(Style.label(_load_error, Style.mono(), 14, Style.STAMP_RED))
+		box.add_child(Style.para(_load_error, w, Style.mono(), 14, Style.STAMP_RED))
 
 	box.add_child(_h3(T.t("saves.newTitle")))
 	if not _confirm_new:
@@ -372,7 +530,7 @@ static func _saves_tab(v: VBoxContainer) -> void:
 			Game.changed.emit())
 		box.add_child(nb)
 	else:
-		box.add_child(difficulty_picker(PANEL_W - 104))
+		box.add_child(difficulty_picker(w))
 		var cb := CheckBox.new()
 		cb.name = "ironman-toggle"
 		cb.text = T.t("saves.ironman")
@@ -384,7 +542,7 @@ static func _saves_tab(v: VBoxContainer) -> void:
 			cb.add_theme_color_override(c, Style.INK)
 		cb.toggled.connect(func(on): _ironman_choice = on)
 		box.add_child(cb)
-		box.add_child(Style.para(T.t("saves.ironmanHint"), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
+		box.add_child(Style.para(T.t("saves.ironmanHint"), w, Style.mono(), 13, Color(Style.INK, 0.75)))
 		var row := Style.hbox(8)
 		var ok := Style.paper_button(T.t("saves.newConfirm"), "new-campaign-confirm")
 		ok.pressed.connect(func():
@@ -404,6 +562,7 @@ static func _saves_tab(v: VBoxContainer) -> void:
 static func _settings_tab(v: VBoxContainer) -> void:
 	var box := Style.vbox(8)
 	box.name = "settings"
+	var w := PANEL_W - 104
 	box.add_child(_h3(T.t("settings.textScale")))
 	var row := Style.hbox(8)
 	for sc in Game.TEXT_SCALES:
@@ -412,31 +571,28 @@ static func _settings_tab(v: VBoxContainer) -> void:
 		b.pressed.connect(Game.set_text_scale.bind(sc))
 		row.add_child(b)
 	box.add_child(row)
-	box.add_child(Style.para(T.t("settings.textScaleHint"), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
+	box.add_child(Style.para(T.t("settings.textScaleHint"), w, Style.mono(), 13, Color(Style.INK, 0.75)))
 	box.add_child(_h3(T.t("settings.instantText")))
-	var it := Style.button(T.t("settings.on") if Game.settings.instant_text else T.t("settings.off"), "instant-text-toggle", Style.INK, Color(0, 0, 0, 0), Style.INK)
+	var it := _toggle_btn(bool(Game.settings.instant_text), "instant-text-toggle")
 	it.pressed.connect(func(): Game.set_instant_text(not Game.settings.instant_text))
 	var irow := Style.hbox(8)
 	irow.add_child(it)
 	box.add_child(irow)
-	box.add_child(Style.para(T.t("settings.instantTextHint"), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
+	box.add_child(Style.para(T.t("settings.instantTextHint"), w, Style.mono(), 13, Color(Style.INK, 0.75)))
 	box.add_child(_h3(T.t("settings.tutorial")))
 	var tutrow := Style.hbox(8)
-	var tut := Style.button(T.t("settings.on") if Game.settings.get("tutorial", true) else T.t("settings.off"), "tutorial-toggle", Style.INK, Color(0, 0, 0, 0), Style.INK)
+	var tut := _toggle_btn(bool(Game.settings.get("tutorial", true)), "tutorial-toggle")
 	tut.pressed.connect(func(): Game.set_setting("tutorial", not Game.settings.get("tutorial", true)))
 	tutrow.add_child(tut)
 	var reset := Style.button(T.t("settings.tutorialReset"), "tutorial-reset", Style.INK, Color(0, 0, 0, 0), Style.INK)
-	reset.pressed.connect(func():
-		Game.set_setting("tutorial_ack", [])
-		Game.set_setting("help_seen", [])
-		Game.set_setting("tutorial", true))
+	reset.pressed.connect(Game.reset_tutorial)
 	tutrow.add_child(reset)
 	box.add_child(tutrow)
-	box.add_child(Style.para(T.t("settings.tutorialHint"), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
+	box.add_child(Style.para(T.t("settings.tutorialHint"), w, Style.mono(), 13, Color(Style.INK, 0.75)))
 	if not Game.release_build:  # инструменты плейтеста — не в сборке для магазина
 		box.add_child(_h3(T.t("settings.author")))
 		var arow := Style.hbox(8)
-		var at := Style.button(T.t("settings.on") if Game.settings.get("author", false) else T.t("settings.off"), "author-toggle", Style.INK, Color(0, 0, 0, 0), Style.INK)
+		var at := _toggle_btn(bool(Game.settings.get("author", false)), "author-toggle")
 		at.pressed.connect(func(): Game.set_setting("author", not Game.settings.get("author", false)))
 		arow.add_child(at)
 		if OS.has_feature("pc"):
@@ -446,22 +602,22 @@ static func _settings_tab(v: VBoxContainer) -> void:
 				OS.shell_open(ProjectSettings.globalize_path(AuthorMode.DIR)))
 			arow.add_child(af)
 		box.add_child(arow)
-		box.add_child(Style.para(T.t("settings.authorHint", {"key": "Ctrl", "file": "edits.json"}), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
+		box.add_child(Style.para(T.t("settings.authorHint", {"key": "Ctrl", "file": "edits.json"}), w, Style.mono(), 13, Color(Style.INK, 0.75)))
 	box.add_child(_h3(T.t("settings.crt")))
 	var crow := Style.hbox(8)
-	var crt := Style.button(T.t("settings.on") if Game.settings.crt else T.t("settings.off"), "crt-toggle", Style.INK, Color(0, 0, 0, 0), Style.INK)
+	var crt := _toggle_btn(bool(Game.settings.crt), "crt-toggle")
 	crt.pressed.connect(func(): Game.set_setting("crt", not Game.settings.crt))
 	crow.add_child(crt)
 	box.add_child(crow)
-	box.add_child(Style.para(T.t("settings.crtHint"), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
+	box.add_child(Style.para(T.t("settings.crtHint"), w, Style.mono(), 13, Color(Style.INK, 0.75)))
 	if not OS.has_feature("web"):
 		box.add_child(_h3(T.t("settings.fullscreen")))
 		var frow := Style.hbox(8)
-		var fs := Style.button(T.t("settings.on") if Game.settings.get("fullscreen", false) else T.t("settings.off"), "fullscreen-toggle", Style.INK, Color(0, 0, 0, 0), Style.INK)
+		var fs := _toggle_btn(bool(Game.settings.get("fullscreen", false)), "fullscreen-toggle")
 		fs.pressed.connect(Game.toggle_fullscreen)
 		frow.add_child(fs)
 		box.add_child(frow)
-		box.add_child(Style.para(T.t("settings.fullscreenHint", {"key": "[Alt+Enter]"}), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
+		box.add_child(Style.para(T.t("settings.fullscreenHint", {"key": "[Alt+Enter]"}), w, Style.mono(), 13, Color(Style.INK, 0.75)))
 	box.add_child(_h3(T.t("settings.sound")))
 	for k in ["vol_master", "vol_sfx", "vol_ambient"]:
 		var row2 := Style.hbox(8)
@@ -477,7 +633,7 @@ static func _settings_tab(v: VBoxContainer) -> void:
 	if not Game.release_build:
 		box.add_child(_h3(T.t("settings.telemetry")))
 		var trow := Style.hbox(8)
-		var tb := Style.button(T.t("settings.on") if Game.settings.telemetry else T.t("settings.off"), "telemetry-toggle", Style.INK, Color(0, 0, 0, 0), Style.INK)
+		var tb := _toggle_btn(bool(Game.settings.telemetry), "telemetry-toggle")
 		tb.pressed.connect(func(): Game.set_setting("telemetry", not Game.settings.telemetry))
 		trow.add_child(tb)
 		if OS.has_feature("pc"):
@@ -487,10 +643,10 @@ static func _settings_tab(v: VBoxContainer) -> void:
 				OS.shell_open(ProjectSettings.globalize_path(Telemetry.DIR)))
 			trow.add_child(fb)
 		box.add_child(trow)
-		box.add_child(Style.para(T.t("settings.telemetryHint", {"key": "[F8]"}), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
+		box.add_child(Style.para(T.t("settings.telemetryHint", {"key": "[F8]"}), w, Style.mono(), 13, Color(Style.INK, 0.75)))
 	# Сборка и Steam — для отчётов тестеров.
 	var steam_status: String = Game.steam.status if Game.steam != null else "absent"
-	var build := Style.label(T.t("settings.build", {"version": ProjectSettings.get_setting("application/config/version", ""), "platform": Game.platform_name(), "steam": T.t("steam." + steam_status)}), Style.mono(), 12, Color(Style.INK, 0.6))
+	var build := Style.para(T.t("settings.build", {"version": ProjectSettings.get_setting("application/config/version", ""), "platform": Game.platform_name(), "steam": T.t("steam." + steam_status)}), w, Style.mono(), 12, Color(Style.INK, 0.65))
 	build.name = "build-info"
 	box.add_child(build)
 	# Переключатель языка вернётся вместе с английской версией (см. docs/plan.md).
@@ -498,6 +654,24 @@ static func _settings_tab(v: VBoxContainer) -> void:
 
 
 # ——— Смена фаз операции ———
+
+## Вводный бланк первой фазы при старте новой операции (текст из content/campaign.json).
+static func act1_intro() -> Control:
+	var o := _overlay("act1-intro", false)
+	var v: VBoxContainer = o[1]
+	var c: Dictionary = Game.content
+	var first := Campaign.current_act_def(Game.state, c)
+	_title(v, "%s «%s»" % [Fmt.op_phase(1), T.loc(Campaign.act_text(Game.state, first, "title"))], T.t("doc.secret"))
+	v.add_child(Style.label(Fmt.date(Campaign.week_date(c, 1, 1)), Style.form(), 15, Color(Style.INK, 0.7)))
+	if not first.is_empty() and Campaign.act_text(Game.state, first, "intro") != null:
+		v.add_child(Style.para(T.loc(Campaign.act_text(Game.state, first, "intro")), PANEL_W - 104, Style.mono(), 16, Style.INK))
+	var row := Style.hbox(12)
+	var go := Style.paper_button("%s  [Esc]" % T.t("phase.continue"), "act1-intro-continue")
+	go.pressed.connect(Game.close_act1_briefing)
+	row.add_child(go)
+	v.add_child(row)
+	return o[0]
+
 
 ## «Доложить о завершении фазы»: что останется непрожитым — решения, задания Центра, разговоры
 ## и документы оставшихся недель (те же правила, что у движка, Campaign.skipped_if_closed).
@@ -523,7 +697,7 @@ static func close_act() -> Control:
 		if sk.cables > 0:
 			lst.add_child(Style.para(T.t("close.cables", {"n": sk.cables}), PANEL_W - 104, Style.mono(), 14, Style.INK))
 		v.add_child(lst)
-	var row := Style.hbox(12)
+	var row := Style.flow(12)
 	var go := Style.paper_button(T.t("close.confirm"), "close-act-confirm")
 	go.pressed.connect(Game.confirm_close_act)
 	row.add_child(go)
@@ -602,9 +776,9 @@ static func ending() -> Control:
 		chk.name = "ending-checklist"
 		chk.add_child(Style.label(T.t("ending.check.title"), Style.form(true), 14, Style.INK))
 		for x in Endings.checklist(st, Game.content):
-			chk.add_child(Style.label((T.t("ending.check.yes") if x.ok else T.t("ending.check.no")) + T.t("ending.check." + x.id, {"need": x.need, "value": x.value}), Style.mono(), 13, Style.INK if x.ok else Style.STAMP_RED))
+			chk.add_child(Style.para((T.t("ending.check.yes") if x.ok else T.t("ending.check.no")) + T.t("ending.check." + x.id, {"need": x.need, "value": x.value}), PANEL_W - 104, Style.mono(), 13, Style.INK if x.ok else Style.STAMP_RED))
 		v.add_child(chk)
-	var row := Style.hbox(12)
+	var row := Style.flow(10)
 	# Конец демоверсии: в демоверсии — страница полной игры, в полной игре — продолжить.
 	if e == Campaign.DEMO_END:
 		if Game.demo_build:
@@ -616,6 +790,9 @@ static func ending() -> Control:
 			var cb := Style.paper_button(T.t("ending.continue_full"), "ending-continue-full")
 			cb.pressed.connect(Game.continue_full)
 			row.add_child(cb)
+	var an := Style.paper_button(T.t("analyst.open"), "ending-analyst")
+	an.pressed.connect(Game.toggle_analyst)
+	row.add_child(an)
 	if not Campaign.is_ironman(Game.state):
 		var ld := Style.paper_button(T.t("ending.load"), "ending-load")
 		ld.pressed.connect(Game.open_saves)
@@ -636,5 +813,8 @@ static func ending() -> Control:
 		Game.new_difficulty = Difficulty.level_of(Game.state)
 		Game.new_game(false))
 	row.add_child(nb)
+	var mm := Style.paper_button(T.t("service.menu"), "ending-menu")
+	mm.pressed.connect(Game.open_menu)
+	row.add_child(mm)
 	v.add_child(row)
 	return o[0]

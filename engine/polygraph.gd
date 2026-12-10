@@ -67,8 +67,10 @@ static func new_state(s: Dictionary, content: Dictionary, e: Dictionary) -> Dict
 ## Подготовка закрыта для всех пунктов сразу ("" — открыта): время вышло или проверка уже идёт.
 static func prep_closed(s: Dictionary) -> String:
 	var p = s.get("polygraph")
-	if p == null or p.result != "":
+	if p == null:
 		return "Проверки на полиграфе сейчас нет"
+	if p.result != "":
+		return "Проверка на полиграфе уже завершена"
 	if p.prep.size() >= int(p.slots):
 		return "Времени на подготовку больше нет"
 	if p.exam != null and not p.exam.rehearsal:
@@ -80,7 +82,7 @@ static func prep_closed(s: Dictionary) -> String:
 static func prep_error(s: Dictionary, content: Dictionary, prep_id: String) -> String:
 	var p = s.get("polygraph")
 	if p == null or p.result != "":
-		return "Проверки на полиграфе сейчас нет"
+		return prep_closed(s)
 	var e := by_id(content, p.exam_id)
 	var o := prep_option(e, prep_id)
 	if o.is_empty():
@@ -159,6 +161,18 @@ static func choices(content: Dictionary, s: Dictionary) -> Array:
 	return out
 
 
+## Можно ли отменить пункт инструктажа до начала реальной проверки ("" — можно).
+static func unprep_error(s: Dictionary, prep_id: String) -> String:
+	var p = s.get("polygraph")
+	if p == null or p.result != "":
+		return prep_closed(s)
+	if p.exam != null and not p.exam.rehearsal:
+		return "Проверка уже идёт"
+	if not p.prep.has(prep_id):
+		return "Этот пункт инструктажа не выбран"
+	return ""
+
+
 ## Объяснения волнения в постоянном перемешанном порядке (как и ответы).
 static func rationalizations(e: Dictionary) -> Array:
 	var out: Array = e.rationalizations.duplicate()
@@ -185,7 +199,7 @@ static func answer(content: Dictionary, s: Dictionary, choice: Dictionary) -> Di
 	var fx: Dictionary = choice.effects
 	x.rapport = Util.clamp100(int(x.rapport) + int(fx.rapport))
 	x.skepticism = Util.clamp100(int(x.skepticism) + int(fx.skepticism))
-	var line := {"q_id": q.q_id, "choice_id": choice.choice_id, "kind": q.category, "peak": 0, "spike": false}
+	var line := {"q_id": q.q_id, "choice_id": choice.choice_id, "kind": q.category, "peak": 0, "spike": false, "rapport": int(x.rapport)}
 	match q.category:
 		"control_comparison":
 			line.peak = int(fx.control_peak)
@@ -232,6 +246,29 @@ static func verdict(content: Dictionary, x: Dictionary, exam_id: String) -> Stri
 	return "pass"
 
 
+## Разбор условий прохождения для итоговой карточки (прозрачность без скрытых чисел).
+static func verdict_checks(content: Dictionary, x: Dictionary, exam_id: String) -> Array:
+	var e := by_id(content, exam_id)
+	var limit := int(e.examiner_profile.skepticism_fail_limit)
+	var out: Array = [
+		{"ok": int(x.skepticism) < limit, "text": "Скепсис ниже предела (%d из %d)" % [int(x.skepticism), limit]},
+	]
+	for q in e.question_sequence:
+		if not q.has("pass_formula"):
+			continue
+		var pf := String(q.pass_formula)
+		var passed := formula(pf, x)
+		var desc := pf.replace("control_peak", "контр. пик (%d)" % int(x.control_peak)) \
+			.replace("relevant_peak", "знач. пик (%d)" % int(x.relevant_peak)) \
+			.replace("rapport", "контакт (%d)" % int(x.rapport)) \
+			.replace("skepticism", "скепсис (%d)" % int(x.skepticism)) \
+			.replace(" AND ", " и ").replace(" OR ", " или ") \
+			.replace("<=", "не выше").replace(">=", "не ниже") \
+			.replace("<", "ниже").replace(">", "выше").replace("-", "−")
+		out.append({"ok": passed, "text": desc})
+	return out
+
+
 ## Формула прохождения: переменные экзамена, числа, сравнения, + − и AND / OR.
 static func formula(text: String, x: Dictionary) -> bool:
 	var ex := Expression.new()
@@ -247,9 +284,15 @@ static func formula(text: String, x: Dictionary) -> bool:
 static func curves(x: Dictionary) -> Array:
 	var out: Array = []
 	for l in x.lines:
+		if String(l.kind) == "rationalization":
+			if not out.is_empty():
+				out[-1]["rationalized"] = true
+			continue
 		var p := int(l.peak)
-		out.append({"breath": clampi(35 + p / 4 + (100 - int(x.rapport)) / 5, 0, 100),
-			"pulse": clampi(30 + p * 3 / 5, 0, 100), "gsr": clampi(p, 0, 100), "kind": l.kind, "spike": l.spike})
+		var rap := int(l.get("rapport", x.rapport))
+		out.append({"breath": clampi(35 + p / 4 + (100 - rap) / 5, 0, 100),
+			"pulse": clampi(30 + p * 3 / 5, 0, 100), "gsr": clampi(p, 0, 100),
+			"kind": l.kind, "spike": l.spike, "rationalized": false})
 	return out
 
 

@@ -109,3 +109,88 @@ func test_story_flags_have_mechanical_and_epilogue_effects() -> void:
 	s.ending = "clean_triumph"
 	s.flags.append("rome_handover_agreed")
 	ok(Archive.epilogue(s, c).any(func(a): return a.id == "arc_fate_rome_agreed"), "rome_handover_agreed открывает лист хроники")
+
+
+func test_board_unpin_clue_and_motive_general_guard() -> void:
+	var c := ContentLoader.game_content()
+	var s: Dictionary = Campaign.new_campaign(c).state
+	var v := "tar_vargas_ellen"
+	s.targets[v].unlocked = true
+	s.clues.append("clue_vargas_clinic_debt")
+	s.clues.append("clue_vargas_hospital_calls")
+	s.clues.append("clue_vargas_bank_position")
+	# Мотивационную улику нельзя приколоть в общее поле (защита от тупика).
+	var bad := Campaign.dispatch(s, c, {"type": "pin_clue", "clue_id": "clue_vargas_clinic_debt", "target_id": v, "axis": ""})
+	ok(bad.error != "", "UX 1.3: мотивационная улика в общее поле отклоняется")
+	var r1 := Campaign.dispatch(s, c, {"type": "pin_clue", "clue_id": "clue_vargas_clinic_debt", "target_id": v, "axis": "money"})
+	eq(r1.error, "", "улика приколота к оси money")
+	ok(r1.state.pinned.any(func(p): return p.clue_id == "clue_vargas_clinic_debt" and p.target_id == v and p.axis == "money"), "улика есть на оси money")
+	var r2 := Campaign.dispatch(r1.state, c, {"type": "unpin_clue", "clue_id": "clue_vargas_clinic_debt", "target_id": v, "axis": "money"})
+	eq(r2.error, "", "UX 1.3: до утверждения заключения улику можно снять")
+	ok(not r2.state.pinned.any(func(p): return p.clue_id == "clue_vargas_clinic_debt" and p.target_id == v), "улика снята с оси money")
+	# После утверждения заключения снимать улики нельзя.
+	var s2 := H.run(r2.state, [
+		{"type": "pin_clue", "clue_id": "clue_vargas_clinic_debt", "target_id": v, "axis": "money"},
+		{"type": "pin_clue", "clue_id": "clue_vargas_hospital_calls", "target_id": v, "axis": "money"},
+		{"type": "pin_clue", "clue_id": "clue_vargas_bank_position", "target_id": v, "axis": ""},
+		{"type": "submit_analysis", "target_id": v, "axis": "money", "access": "cia_staff_accounts", "channel": "false_flag"},
+	])
+	var locked := Campaign.dispatch(s2, c, {"type": "unpin_clue", "clue_id": "clue_vargas_clinic_debt", "target_id": v, "axis": "money"})
+	ok(locked.error != "", "после утверждения заключения unpin_clue запрещён")
+
+
+func test_polygraph_unprep_verdict_checks_and_curves() -> void:
+	var c := ContentLoader.game_content()
+	var e := Polygraph.exam_def(c)
+	var s: Dictionary = H.act4_state(["tar_caldwell_arthur", "tar_jenkins_clara"])
+	s.week = int(e.week)
+	s.phase = "day"
+	s.polygraph = Polygraph.new_state(s, c, e)
+	var r1 := Campaign.dispatch(s, c, {"type": "polygraph_prep", "prep_id": "prep_sleep_order"})
+	eq(r1.error, "", "пункт инструктажа выбран")
+	eq(r1.state.polygraph.prep.size(), 1)
+	var r2 := Campaign.dispatch(r1.state, c, {"type": "polygraph_unprep", "prep_id": "prep_sleep_order"})
+	eq(r2.error, "", "UX 5.2: пункт инструктажа можно отменить до реальной проверки")
+	eq(r2.state.polygraph.prep.size(), 0)
+	# На реальной проверке отмена запрещена; кривые не раздуваются от рационализаций.
+	var r3 := Campaign.dispatch(r1.state, c, {"type": "polygraph_start", "rehearsal": false})
+	eq(r3.error, "", "проверка началась")
+	var locked := Campaign.dispatch(r3.state, c, {"type": "polygraph_unprep", "prep_id": "prep_sleep_order"})
+	ok(locked.error != "", "во время реальной проверки unprep запрещён")
+	var x: Dictionary = r3.state.polygraph.exam.duplicate(true)
+	x.lines = [
+		{"q_id": "q1", "choice_id": "c1", "kind": "control_comparison", "peak": 40, "spike": false, "rapport": 60},
+		{"q_id": "q2", "choice_id": "c2", "kind": "relevant_critical", "peak": 55, "spike": true, "rapport": 55},
+		{"q_id": "", "choice_id": "r1", "kind": "rationalization", "peak": 0, "spike": false},
+	]
+	var crv := Polygraph.curves(x)
+	eq(crv.size(), 2, "UX 1.4: рационализация не добавляет лишний слот на ленту")
+	ok(crv[1].get("rationalized", false), "пик помечен как объяснённый")
+	var checks := Polygraph.verdict_checks(c, x, e.exam_id)
+	ok(checks.size() >= 2, "UX 5.2: verdict_checks возвращает разбор условий")
+
+
+func test_tutorial_sent_report_requires_sunday() -> void:
+	var c := ContentLoader.game_content()
+	var s: Dictionary = Campaign.new_campaign(c).state
+	s.phase = "morning"
+	ok(not Tutorial.ready("sent_report", s, c), "UX 1.10: шаг доклада не готов в понедельник")
+	s.phase = "day"
+	ok(not Tutorial.ready("sent_report", s, c), "шаг доклада не готов в среду")
+	s.phase = "night"
+	ok(Tutorial.ready("sent_report", s, c), "шаг доклада готов в воскресенье")
+
+
+func test_telemetry_summary_acts_funnel() -> void:
+	var sessions := [[
+		{"type": "start", "t": 1, "ctx": {"act": 1, "week": 1, "phase": "morning", "view": ""}},
+		{"type": "event", "t": 10, "e": "act_completed", "act": 1, "ctx": {"act": 1, "week": 6, "phase": "night", "view": ""}},
+		{"type": "event", "t": 20, "e": "act_completed", "act": 2, "ctx": {"act": 2, "week": 16, "phase": "night", "view": ""}},
+		{"type": "stuck", "t": 25, "ctx": {"act": 3, "week": 17, "phase": "day", "view": "map"}},
+	]]
+	var sm := TelemetrySummary.summarize(sessions)
+	eq(int(sm.acts_done.get(1, 0)), 1, "воронка считает завершение 1-й фазы")
+	eq(int(sm.acts_done.get(2, 0)), 1, "воронка считает завершение 2-й фазы")
+	var txt := TelemetrySummary.format(sm)
+	ok(txt.contains("среда"), "UX 6.5: названия дней недели обновлены")
+	ok(txt.contains("Воронка по фазам"), "UX 6.5: сводка включает воронку по фазам")

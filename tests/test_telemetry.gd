@@ -16,7 +16,7 @@ func test_summary() -> void:
 	eq(s.seconds, 2400)
 	eq(s.hints, 1)
 	var where := TelemetrySummary.place({"ctx": c2})
-	eq(where, "фаза 1 · неделя 2 · день · доска мотивов")
+	eq(where, "фаза 1 · неделя 2 · среда · доска мотивов")
 	eq(s.stuck, {where: 1})
 	eq(s.idle, {where: 300})
 	eq(s.last_places, {where: 1}, "где бросил второй тестер")

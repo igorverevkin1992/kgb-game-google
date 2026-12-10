@@ -39,27 +39,43 @@ func _ready() -> void:
 	add_child(_tunnel)
 
 
+var _focus_muted := false
+var _user_master := 80
+
+
 ## Громкость шины 0–100 (0 — без звука).
 func set_volume(bus: String, percent: int) -> void:
+	if bus == "Master":
+		_user_master = percent
 	var i := AudioServer.get_bus_index(bus)
 	if i < 0:
 		return
-	AudioServer.set_bus_mute(i, percent <= 0)
+	var muted := percent <= 0 or (bus == "Master" and _focus_muted)
+	AudioServer.set_bus_mute(i, muted)
 	AudioServer.set_bus_volume_db(i, linear_to_db(maxf(percent, 1) / 100.0))
+
+
+## Глушить звук при сворачивании окна (не меняя настройку громкости игрока).
+func set_focus_muted(muted: bool) -> void:
+	_focus_muted = muted
+	set_volume("Master", _user_master)
 
 
 func play(name: String, pitch := 1.0) -> void:
 	var s := stream(name)
 	if s == null:
 		return
+	var p_scale := pitch
+	if is_equal_approx(pitch, 1.0) and name in ["click", "pencil", "paper"]:
+		p_scale = randf_range(0.96, 1.04)
 	for p in _players:
 		if not p.playing:
 			p.stream = s
-			p.pitch_scale = pitch
+			p.pitch_scale = p_scale
 			p.play()
 			return
 	_players[0].stream = s
-	_players[0].pitch_scale = pitch
+	_players[0].pitch_scale = p_scale
 	_players[0].play()
 
 

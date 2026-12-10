@@ -2,12 +2,13 @@ class_name TelemetrySummary
 ## Сводка журналов плейтеста (ui/telemetry.gd): где тестеры застревали, где бросали игру,
 ## какие действия у них не получались. Вход — сессии, каждая — массив записей из .jsonl.
 
-const PHASE_RU := {"morning": "утро", "day": "день", "evening": "вечер", "night": "ночь"}
+const PHASE_RU := {"morning": "понедельник", "day": "среда", "evening": "пятница", "night": "воскресенье"}
 const VIEW_RU := {"": "стол", "map": "карта", "mice": "доска мотивов", "cipher": "шифрпункт",
-	"finance": "журнал", "dialog": "магнитофон", "counterintel": "пульт", "inbox": "почта"}
+	"finance": "журнал", "dialog": "магнитофон", "counterintel": "пульт", "inbox": "почта",
+	"archive": "архив", "evidence": "сейф", "analyst": "справка", "service": "служебная папка", "help": "памятка"}
 
 
-## Место в игре одной строкой: «фаза 1 · неделя 3 · вечер · карта».
+## Место в игре одной строкой: «фаза 1 · неделя 3 · пятница · карта».
 static func place(e: Dictionary) -> String:
 	var c: Dictionary = e.get("ctx", {})
 	if c.is_empty():
@@ -22,12 +23,13 @@ static func _num(v: Variant) -> String:
 
 
 static func summarize(sessions: Array) -> Dictionary:
-	var out := {"sessions": sessions.size(), "seconds": 0, "completed": 0, "endings": {}, "last_places": {},
-		"stuck": {}, "idle": {}, "errors": {}, "hints": 0, "rejected_analysis": 0}
+	var out := {"sessions": sessions.size(), "seconds": 0, "completed": 0, "acts_done": {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+		"endings": {}, "last_places": {}, "stuck": {}, "idle": {}, "errors": {}, "hints": 0, "rejected_analysis": 0}
 	for lines in sessions:
 		if lines.is_empty():
 			continue
 		var done := false
+		var acts_seen := {}
 		var last: Dictionary = {}
 		for e in lines:
 			match e.get("type", ""):
@@ -39,8 +41,15 @@ static func summarize(sessions: Array) -> Dictionary:
 						out.hints += 1
 				"event":
 					var ev: String = e.get("e", "")
-					if (ev == "act_completed" and int(e.get("act", 0)) == 1) or (ev == "game_over" and (e.get("ending", "") == "campaign_complete" or Endings.is_final(e.get("ending", "")))):
+					if ev == "act_completed":
+						var a := int(e.get("act", 0))
+						if a >= 1 and a <= 5:
+							acts_seen[a] = true
+						if a == 1:
+							done = true
+					if ev == "game_over" and (e.get("ending", "") == "campaign_complete" or Endings.is_final(e.get("ending", ""))):
 						done = true
+						acts_seen[5] = true
 					if ev == "game_over":
 						out.endings[e.get("ending", "?")] = out.endings.get(e.get("ending", "?"), 0) + 1
 					if ev == "analysis_rejected":
@@ -53,6 +62,8 @@ static func summarize(sessions: Array) -> Dictionary:
 					out.idle[k] = out.idle.get(k, 0) + int(e.get("seconds", 0))
 				"view":
 					last = e
+		for a in acts_seen:
+			out.acts_done[a] = int(out.acts_done.get(a, 0)) + 1
 		out.seconds += int(lines[-1].get("t", 0))
 		if done:
 			out.completed += 1
@@ -75,6 +86,12 @@ static func format(s: Dictionary) -> String:
 	lines.append("Сессий: %d, общее время: %d мин." % [n, int(s.seconds / 60)])
 	var pct := int(round(100.0 * s.completed / n)) if n > 0 else 0
 	lines.append("Дошли до конца первой фазы операции: %d из %d (%d%%; цель плейтеста — от 80%%)." % [s.completed, n, pct])
+	var acts: Dictionary = s.get("acts_done", {})
+	if not acts.is_empty():
+		var funnel: Array = []
+		for a in [1, 2, 3, 4, 5]:
+			funnel.append("фаза %d: %d" % [a, int(acts.get(a, 0))])
+		lines.append("Воронка по фазам: " + " · ".join(funnel))
 	if not s.endings.is_empty():
 		lines.append("Концовки: " + ", ".join(s.endings.keys().map(func(k): return "%s — %d" % [k, s.endings[k]])))
 	for block in [["Где бросили игру (последнее действие)", "last_places", "%d"], ["Отметки «застрял здесь» (F8)", "stuck", "%d"],
