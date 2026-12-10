@@ -36,6 +36,8 @@ func _ready() -> void:
 			else:
 				failed.append("%s · %s\n      %s" % [f.trim_suffix(".gd"), m, "\n      ".join(t.failures)])
 				print("  ✗ %s · %s" % [f.trim_suffix(".gd"), m])
+	if passed == 0 and failed.is_empty():
+		failed.append("фильтр «%s» не совпал ни с одним сценарием" % filter)
 	print("")
 	for x in failed:
 		print("✗ " + x)

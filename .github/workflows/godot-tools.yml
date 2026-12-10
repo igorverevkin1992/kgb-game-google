@@ -51,7 +51,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Релиз $TAG уже есть"; exit 0
           fi
-          NAME=$(gh release view "$V" -R GodotSteam/GodotSteam --json assets --jq '.assets[].name' | grep "^godotsteam-g${GV}-.*-templates" | head -1)
+          NAME=$(gh release view "$V" -R GodotSteam/GodotSteam --json assets --jq "[.assets[].name | select(test(\"^godotsteam-g${GV}-.*-templates\"))] | first // \"\"")
           [ -n "$NAME" ] || { echo "В релизе GodotSteam $V нет шаблонов для Godot g$GV"; exit 1; }
           gh release download "$V" -R GodotSteam/GodotSteam -p "$NAME"
           mv "$NAME" godotsteam-templates.tar.xz

@@ -134,7 +134,8 @@ const STRING_FIELDS := ["type", "access", "action", "axis", "cable_id", "card_id
 
 ## Поля-словари и списки: значение другого типа отбрасывается (как будто поля нет).
 const SHAPED_FIELDS := {"choices": TYPE_DICTIONARY, "answers": TYPE_DICTIONARY, "route": TYPE_ARRAY, "cable_ids": TYPE_ARRAY,
-	"amount": TYPE_INT, "parts": TYPE_INT, "rehearsal": TYPE_BOOL, "cancel": TYPE_BOOL}
+	"amount": TYPE_INT, "parts": TYPE_INT, "rehearsal": TYPE_BOOL, "cancel": TYPE_BOOL,
+	"operative": TYPE_STRING, "time": TYPE_STRING, "decision": TYPE_STRING}
 
 
 static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dictionary) -> Dictionary:
@@ -147,6 +148,8 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 			# Числа из JSON приходят float — их оставляем целыми.
 			if SHAPED_FIELDS[k] == TYPE_INT and action[k] is float:
 				action[k] = int(action[k])
+			elif SHAPED_FIELDS[k] == TYPE_STRING and action[k] is StringName:
+				action[k] = str(action[k])
 			else:
 				action.erase(k)
 	# Числа баланса — с поправками уровня сложности этой кампании.
@@ -164,6 +167,11 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 				return _reject(state, "Идёт встреча: сделайте вербовочное предложение или прервите контакт")
 			if s.phase == "evening" and not s.planned_ops.is_empty():
 				return _reject(state, "Не проведены выходы: %s" % ", ".join(s.planned_ops.map(func(id): return _op_title(content, id))))
+			var pg_adv = s.get("polygraph")
+			if pg_adv != null and pg_adv.exam != null and not pg_adv.exam.rehearsal and not pg_adv.exam.has("verdict"):
+				return _reject(state, "Идёт проверка на полиграфе: завершите экзамен (пульт обстановки)")
+			if s.phase == "evening" and pg_adv != null and pg_adv.result == "" and int(s.week) >= int(Polygraph.by_id(content, pg_adv.exam_id).week):
+				return _reject(state, "Сначала — проверка «Кроноса» на полиграфе (пульт обстановки)")
 			_set_phase(ctx, NEXT_PHASE[s.phase])
 
 		"close_act":
@@ -227,10 +235,11 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 			if op.has("meeting_dialog"):
 				op = op.duplicate(true)
 				meet_tail = _roll(ctx) * 100.0 < float(Meeting.exit_tail_chance(s, content))
-				var tails: Array = content.cues.filter(func(x): return x.kind == "tail").map(func(x): return x.tag)
+				var tails: Array = content.cues.filter(func(x): return x.kind == "tail" and not x.has("variants") and x.tag != "light_plane").map(func(x): return x.tag)
 				op.sdr.surveillance_present = meet_tail
 				op.sdr.repeating_cue = tails[int(floor(_roll(ctx) * tails.size()))] if meet_tail and not tails.is_empty() else null
-			var obs := _build_observations(ctx, op, stops)
+			var has_tail := meet_tail if op.has("meeting_dialog") else tail_present(ctx.s, op, ctx.content)
+			var obs := _build_observations(ctx, op, stops, has_tail)
 			s.routes[op.op_id] = {"stops": route.duplicate(), "observations": obs, "operative": who, "time": time,
 				"cleared": _radio_cleared(ctx, op, obs), "tail": meet_tail}
 			s.planned_ops.append(op.op_id)
@@ -253,6 +262,10 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 			if s.meeting != null:
 				return _reject(state, "Сначала закончите идущую встречу")
 			var who: String = s.routes.get(action.op_id, {}).get("operative", Delegation.RESIDENT)
+			if who != Delegation.RESIDENT and (Delegation.is_out(s, who) or Delegation.away_until(s, who) > int(s.week)):
+				who = Delegation.RESIDENT
+				if s.routes.has(action.op_id):
+					s.routes[action.op_id].operative = who
 			var decision: String = action.get("decision", "continue")
 			if who != Delegation.RESIDENT:
 				# Подчинённый решает сам: заметил наружку — ушёл на бытовое прикрытие.
@@ -289,8 +302,10 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 					_recruit(ctx, target.target_id)
 				"failed":
 					_lose(ctx, target.target_id)
-				_:
+				"postponed":
 					_emit(ctx, {"type": "recruitment_postponed", "target_id": target.target_id})
+				_:
+					return _reject(state, "Неизвестный исход вербовки")
 
 		"take_clue":
 			var clue := clue_by_id(content, action.clue_id)
@@ -342,7 +357,10 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 		"use_hint":
 			if not s.targets.has(action.target_id) or not s.targets[action.target_id].unlocked:
 				return _reject(state, "Дело ещё не заведено: кандидат не установлен")
+			var ts_h: Dictionary = s.targets[action.target_id]
 			var an: Dictionary = analysis_state(s, action.target_id)
+			if an.approved or ts_h.recruited or ts_h.lost:
+				return _reject(state, "По этому делу подсказки больше не нужны")
 			if an.hint_level >= 3:
 				return _reject(state, "Подсказок больше нет")
 			an.hint_level += 1
@@ -398,6 +416,10 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 			var missing: Array = [] if handling else target.approach.key_axes.filter(func(a): return not s.targets[target.target_id].discovered_axes.has(a))
 			if not missing.is_empty():
 				return _reject(state, "Не вскрыты ведущие мотивы: %s" % ", ".join(missing.map(func(a): return AXIS_NAME_RU[a])))
+			if handling:
+				var suc = d.get("success")
+				if suc is Dictionary and int(suc.get("fund_usd", 0)) < 0 and int(s.fund_usd) + int(suc.fund_usd) < 0:
+					return _reject(state, "Не хватает валютных средств: нужно %d долларов, в наличии %d" % [-int(suc.fund_usd), int(s.fund_usd)])
 			s.meeting.lines.append({"kind": "my_offer"})
 			s.meeting.lines.append({"kind": "reply_offer"})
 			_finish_meeting(ctx, "agreed" if handling else "recruited")
@@ -765,7 +787,8 @@ static func _start_morning(ctx: Dictionary) -> void:
 	_emit(ctx, {"type": "week_started", "week": s.week, "act": s.act})
 	for cable in content.cables:
 		if cable.act <= s.act and cable.week <= s.week and not s.delivered_cables.has(cable.cable_id) \
-				and cable.get("requires_flags", []).all(func(f): return s.flags.has(f)):
+				and cable.get("requires_flags", []).all(func(f): return s.flags.has(f)) \
+				and not cable.get("forbid_flags", []).any(func(f): return s.flags.has(f)):
 			s.delivered_cables.append(cable.cable_id)
 			if not s.has("arrived"):
 				s.arrived = {}
@@ -797,7 +820,7 @@ static func _start_morning(ctx: Dictionary) -> void:
 ## прохожий («шум», без повторов). Если за резидентом хвост, его примета мелькает: на маршруте
 ## через разные районы — дважды («дважды — работа противника»), а если точки в одном-двух
 ## районах — один раз: бригада наружки меняет машины, и повтор не виден.
-static func _build_observations(ctx: Dictionary, op: Dictionary, stops: Array) -> Array:
+static func _build_observations(ctx: Dictionary, op: Dictionary, stops: Array, has_tail := false) -> Array:
 	var content: Dictionary = ctx.content
 	var noise: Array = content.cues.filter(func(c): return c.kind == "noise").map(func(c): return c.tag)
 	for i in range(noise.size() - 1, 0, -1):
@@ -805,7 +828,7 @@ static func _build_observations(ctx: Dictionary, op: Dictionary, stops: Array) -
 		var tmp = noise[i]
 		noise[i] = noise[j]
 		noise[j] = tmp
-	var tail = op.sdr.repeating_cue if tail_present(ctx.s, op, ctx.content) else null
+	var tail = op.sdr.repeating_cue if has_tail else null
 	var tail_stops: Array = []
 	if tail != null:
 		var districts := {}
@@ -952,6 +975,12 @@ static func _finish_meeting(ctx: Dictionary, outcome: String) -> void:
 	var ts: Dictionary = s.targets[m.target_id]
 	ts.rapport = m.rapport
 	ts.paranoia = maxi(0, m.anxiety - int(ctx.content.balance.meeting.anxiety_cooldown))
+	if outcome == "aborted":
+		ts["used_trumps"] = m.used.duplicate()
+		ts["coercion"] = int(m.get("coercion", 0))
+	else:
+		ts.erase("used_trumps")
+		ts.erase("coercion")
 	_emit(ctx, {"type": "meeting_ended", "target_id": m.target_id, "outcome": outcome})
 	match outcome:
 		"recruited":
@@ -1020,6 +1049,9 @@ static func _check_goal(ctx: Dictionary) -> void:
 		return
 	if not def.goal.get("flags_all", []).all(func(f): return s.flags.has(f)):
 		return
+	if def.goal.get("flags_all", []).has(Polygraph.DONE_FLAG) and s.flags.has(Polygraph.ABSENT_FLAG):
+		s.goal_reached = true
+		return
 	for id in def.goal.recruit_any_of:
 		if s.targets.has(id) and s.targets[id].recruited and not s.targets[id].lost \
 				and (not def.goal.settle_promise or (s.agents.has(id) and s.agents[id].promise_kept)):
@@ -1028,9 +1060,12 @@ static func _check_goal(ctx: Dictionary) -> void:
 
 
 ## Свободные валютные средства: остаток за вычетом оперативных расходов на подготовленные выходы
-## (их спишут вечером, поэтому тратить эти деньги на другое нельзя).
+## и возможного расхода идущей беседы (их спишут позже, поэтому тратить эти деньги на другое нельзя).
 static func free_fund(s: Dictionary, content: Dictionary) -> int:
-	return int(s.fund_usd) - s.planned_ops.size() * int(content.balance.finance.op_expense_usd)
+	var reserve: int = s.planned_ops.size() * int(content.balance.finance.op_expense_usd)
+	if s.get("meeting") != null:
+		reserve -= Meeting.fund_cost(Meeting.dialog_by_id(content, s.meeting.dialog_id))
+	return int(s.fund_usd) - reserve
 
 
 ## Ошибка, если расход (отрицательное изменение фонда) больше свободных средств; "" — денег хватает.
@@ -1061,7 +1096,7 @@ static func _deliver_payments(ctx: Dictionary) -> void:
 			keep.append(p)
 			continue
 		var ag = s.agents.get(p.target_id)
-		if ag == null:
+		if ag == null or s.targets.get(p.target_id, {}).get("lost", false):
 			continue
 		ag.paid_usd += int(p.amount)
 		ag.lifestyle = Util.clamp100(int(ag.lifestyle) + int(p.lifestyle))
@@ -1074,7 +1109,7 @@ static func _deliver_payments(ctx: Dictionary) -> void:
 		if int(p.treasury) > 0:
 			ag.trace = Util.clamp100(int(ag.trace) + int(p.treasury))
 			_add_risk(ctx, "treasury", int(p.treasury), "ctr" if p.ctr else "structuring")
-		if p.completes_promise:
+		if not ag.promise_kept and (p.completes_promise or ag.paid_usd >= Finance.promised(ctx.content, p.target_id)):
 			ag.promise_kept = true
 			_emit(ctx, {"type": "promise_kept", "target_id": p.target_id})
 	s.payments = keep
@@ -1091,15 +1126,15 @@ static func _agents_night(ctx: Dictionary) -> void:
 			var from: int = ag.loyalty
 			ag.loyalty = Util.clamp100(from - int(b.loyalty_unpaid_week))
 			_emit(ctx, {"type": "loyalty_changed", "target_id": id, "from": from, "to": ag.loyalty, "reason": "promise_unpaid"})
-		if int(ag.lifestyle) >= int(ctx.content.balance.thresholds.danger):
+		var danger := int(ctx.content.balance.thresholds.danger)
+		if int(ag.lifestyle) >= danger:
 			ag.trace = Util.clamp100(int(ag.trace) + int(b.lifestyle_danger_treasury))
 			_add_risk(ctx, "treasury", int(b.lifestyle_danger_treasury), "lifestyle")
-		# Агент тратит и сам (дом, машина): образ жизни растёт без выплат.
-		ag.lifestyle = Util.clamp100(int(ag.lifestyle) + int(Finance.profile(ctx.content, id).get("spending_per_week", 0)))
-		if int(ag.lifestyle) >= int(ctx.content.balance.thresholds.danger) and ArrestWindow.act_of(ctx.content) > 0 \
-				and int(s.act) >= ArrestWindow.act_of(ctx.content):
-			_add_risk(ctx, "mole_hunt", int(ctx.content.balance.list.lifestyle_mole_hunt), "lifestyle")
-		ag.lifestyle = maxi(0, int(ag.lifestyle) - int(b.lifestyle_decay))
+			if ArrestWindow.act_of(ctx.content) > 0 and int(s.act) >= ArrestWindow.act_of(ctx.content):
+				_add_risk(ctx, "mole_hunt", int(ctx.content.balance.list.lifestyle_mole_hunt), "lifestyle")
+		# Агент тратит и сам (дом, машина), но со временем образ жизни остывает.
+		var drift := int(Finance.profile(ctx.content, id).get("spending_per_week", 0)) - int(b.lifestyle_decay)
+		ag.lifestyle = Util.clamp100(int(ag.lifestyle) + drift)
 		# Завербованный принуждением служит из страха, а не по согласию: лояльность тает.
 		if ag.get("coerced", false):
 			var from: int = ag.loyalty
@@ -1114,9 +1149,18 @@ static func _agents_night(ctx: Dictionary) -> void:
 static func _lose(ctx: Dictionary, target_id: String) -> void:
 	var s: Dictionary = ctx.s
 	s.targets[target_id].lost = true
+	s.flags.erase("recruited_" + target_id)
+	s.payments = s.payments.filter(func(p): return p.target_id != target_id)
 	s.week_failures += 1
 	_emit(ctx, {"type": "target_lost", "target_id": target_id})
 	_add_risk(ctx, "sog_heat", ctx.content.balance.sog_heat.failed_recruitment, "failed_recruitment")
+	var pg = s.get("polygraph")
+	if pg != null and pg.result == "" and Polygraph.by_id(ctx.content, pg.exam_id).get("subject", "") == target_id:
+		pg.result = "none"
+		pg.exam = null
+		_set_flag(ctx, Polygraph.DONE_FLAG)
+		_set_flag(ctx, Polygraph.ABSENT_FLAG)
+		_check_goal(ctx)
 
 
 ## Решение резидента: последствия сразу и (для оперативных игр) каждую ночь.
@@ -1181,7 +1225,7 @@ static func _request(ctx: Dictionary, request_id: String) -> void:
 	_add_risk(ctx, "moscow_pressure", fx.moscow_pressure, "request")
 	if granted:
 		_change_fund(ctx, int(fx.get("fund_usd", 0)), "request", request_id)
-	if r.get("package_check", false) and Dangle.centre_waiting(s):
+	if granted and r.get("package_check", false) and Dangle.centre_waiting(s):
 		s.package.centre = Dangle.check_result(s)
 		_emit(ctx, {"type": "package_checked", "channel": "centre", "result": s.package.centre})
 
@@ -1287,19 +1331,26 @@ static func skipped_if_closed(s: Dictionary, content: Dictionary) -> Dictionary:
 	var out := {"weeks": maxi(0, last - int(s.week)), "decisions": [], "tasks": [], "conversations": [], "cables": 0}
 	var a := int(s.act)
 	for d in content.get("decisions", []):
+		if d.get("any_act", false):
+			continue
 		var w := int(d.trigger.week)
-		if int(d.act) == a and w > int(s.week) and w <= last and not s.decisions.has(d.decision_id):
-			out.decisions.append(d)
+		if int(d.act) != a or w <= int(s.week) or w > last or s.decisions.has(d.decision_id):
+			continue
+		if d.trigger.flag != "" and not s.flags.has(d.trigger.flag):
+			continue
+		if not d.trigger.get("flags_all", []).all(func(f): return s.flags.has(f)):
+			continue
+		if d.trigger.get("forbid_flags", []).any(func(f): return s.flags.has(f)):
+			continue
+		out.decisions.append(d)
 	for t in content.get("tasks", []):
-		if int(t.act) == a and int(t.week) > int(s.week) and int(t.week) <= last and not s.get("tasks", {}).has(t.task_id):
+		if int(t.act) == a and int(t.week) > int(s.week) and int(t.week) <= last and not s.get("tasks", {}).has(t.task_id) \
+				and t.get("requires_flags", []).all(func(f): return s.flags.has(f)):
 			out.tasks.append(t)
-	for d in content.dialogs:
-		var req: Dictionary = d.get("requires", {})
-		var w := int(req.get("week", 0))
-		if Meeting.is_conversation(d) and int(req.get("act", 1)) == a and w > int(s.week) and w <= last:
-			out.conversations.append(d)
 	for cab in content.cables:
-		if int(cab.act) == a and int(cab.week) > int(s.week) and int(cab.week) <= last and not s.delivered_cables.has(cab.cable_id):
+		if int(cab.act) == a and int(cab.week) > int(s.week) and int(cab.week) <= last and not s.delivered_cables.has(cab.cable_id) \
+				and cab.get("requires_flags", []).all(func(f): return s.flags.has(f)) \
+				and not cab.get("forbid_flags", []).any(func(f): return s.flags.has(f)):
 			out.cables += 1
 	return out
 
@@ -1313,9 +1364,10 @@ static func demo_last_act(content: Dictionary) -> int:
 
 
 ## Сохранение демоверсии в полной игре: снять отметку демоверсии и начать следующую фазу.
-static func continue_full(state: Dictionary, content: Dictionary) -> Dictionary:
+static func continue_full(state: Dictionary, raw_content: Dictionary) -> Dictionary:
 	if state.ending != DEMO_END:
 		return _reject(state, "Продолжить можно только сохранение демоверсии")
+	var content := Difficulty.of(raw_content, state)
 	var s: Dictionary = state.duplicate(true)
 	var ctx := _ctx(s, content)
 	s.ending = null
@@ -1379,6 +1431,7 @@ static func _inspect(ctx: Dictionary, item: Dictionary, detail_id: String) -> vo
 			_give_clue(ctx, d.clue_id)
 		if d.flag_set != "":
 			_set_flag(ctx, d.flag_set)
+			_check_goal(ctx)
 	else:
 		_emit(ctx, {"type": "evidence_nothing", "item_id": item.item_id, "detail_id": detail_id})
 	s.evidence[item.item_id] = r
@@ -1397,18 +1450,7 @@ static func _answer_task(ctx: Dictionary, t: Dictionary, answers: Dictionary) ->
 	_add_trust(ctx, r.trust, "task")
 	_add_risk(ctx, "moscow_pressure", r.pressure, "task")
 	for fx in r.effects:
-		for risk in RISKS:
-			_add_risk(ctx, risk, int(fx.get(risk, 0)), "task")
-		_add_trust(ctx, int(fx.get("centre_trust", 0)), "task")
-		_change_fund(ctx, int(fx.get("fund_usd", 0)), "task", t.task_id)
-		if String(fx.get("flag_set", "")) != "":
-			_set_flag(ctx, fx.flag_set)
-		var lt: String = fx.get("loyalty_target", "")
-		if lt != "" and int(fx.get("loyalty", 0)) != 0 and s.agents.has(lt):
-			var ag: Dictionary = s.agents[lt]
-			var from: int = ag.loyalty
-			ag.loyalty = Util.clamp100(from + int(fx.loyalty))
-			_emit(ctx, {"type": "loyalty_changed", "target_id": lt, "from": from, "to": ag.loyalty, "reason": "task"})
+		_apply_effects(ctx, fx, "task", t.task_id)
 
 
 ## Утро: новые задания Центра со сроком.
@@ -1489,7 +1531,7 @@ static func _list_night(ctx: Dictionary) -> void:
 		_set_flag(ctx, ArrestWindow.ANLACE_FLAG)
 	for q in cfg.quotas:
 		var key := str(q.by_week)
-		if int(q.by_week) != int(s.week) or s.list.quotas.has(key):
+		if int(q.by_week) > int(s.week) or s.list.quotas.has(key):
 			continue
 		var done := ArrestWindow.quota_progress(s, content, q)
 		var met: bool = done >= int(q.arrests)
@@ -1522,6 +1564,7 @@ static func _polygraph_notice(ctx: Dictionary) -> void:
 		s.polygraph.result = "none"
 		_set_flag(ctx, Polygraph.DONE_FLAG)
 		_set_flag(ctx, Polygraph.ABSENT_FLAG)
+		_check_goal(ctx)
 		return
 	_emit(ctx, {"type": "polygraph_scheduled", "week": int(e.week), "source": s.polygraph.source})
 
@@ -1652,14 +1695,15 @@ static func next_act_def(s: Dictionary, content: Dictionary) -> Dictionary:
 static func available_ops(s: Dictionary, content: Dictionary) -> Array:
 	return content.ops.filter(func(op):
 		var r = s.op_results.get(op.op_id)
-		return op.act <= s.act and op.week <= s.week and r != "clean" and r != "tail_missed" \
+		var ct: String = op.get("contact_target_id", "")
+		return op.act <= s.act and op.week <= s.week and r != "clean" and (r != "tail_missed" or ct != "") \
 			and not s.planned_ops.has(op.op_id) \
 			and op.requires_targets_unlocked.all(func(t): return s.targets.has(t) and s.targets[t].unlocked) \
 			and op.get("requires_recruited", []).all(func(t): return s.targets.has(t) and s.targets[t].recruited and not s.targets[t].lost) \
 			and op.get("requires_flags", []).all(func(f): return s.flags.has(f)) \
 			and op.get("requires_decisions", []).all(func(d): return s.decisions.has(d)) \
-			and (op.get("contact_target_id", "") == "" or (s.targets.has(op.contact_target_id) and analysis_state(s, op.contact_target_id).approved \
-				and not s.targets[op.contact_target_id].recruited))) + Meeting.exits(s, content)
+			and (ct == "" or (s.targets.has(ct) and analysis_state(s, ct).approved \
+				and not s.targets[ct].recruited and not s.targets[ct].lost))) + Meeting.exits(s, content)
 
 
 ## Есть ли хвост на маршруте. Вовремя свернув на бытовую легенду, игрок «спасает операцию»:

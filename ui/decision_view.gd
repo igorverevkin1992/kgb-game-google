@@ -63,14 +63,21 @@ static func build(d: Dictionary) -> Control:
 static func effects_text(fx: Dictionary) -> String:
 	var parts: Array = []
 	for r in FX:
-		if int(fx.get(r, 0)) != 0:
-			parts.append("%s %s" % [_lower_first(T.t("risk." + r)), Fmt.signed(int(fx[r]))])
+		var val := int(fx.get(r, 0))
+		if val != 0:
+			if r == "mole_hunt" and val > 0 and Game.state.get("flags", []).has("treasury_audit"):
+				val = int(round(val * float(Game.content.balance.treasury.audit_mole_hunt_multiplier)))
+			parts.append("%s %s" % [_lower_first(T.t("risk." + r)), Fmt.signed(val)])
 	if int(fx.get("centre_trust", 0)) != 0:
 		parts.append(T.t("cipher.fx.trust", {"d": Fmt.signed(int(fx.centre_trust))}))
 	if int(fx.get("family", 0)) != 0:
 		parts.append(T.t("family.fxShort", {"d": Fmt.signed(int(fx.family))}))
 	if int(fx.get("fund_usd", 0)) != 0:
 		parts.append(T.t("cipher.fx.fund", {"usd": Fmt.usd(int(fx.fund_usd))}))
+	var lt: String = fx.get("loyalty_target", "")
+	if lt != "" and int(fx.get("loyalty", 0)) != 0:
+		var tname := T.loc(Campaign.target_by_id(Game.content, lt).get("name", {"ru": lt}))
+		parts.append("лояльность %s %s" % [tname, Fmt.signed(int(fx.loyalty))])
 	if int(fx.get("weekly_sog_heat", 0)) != 0:
 		parts.append(T.t("decision.weekly", {"d": Fmt.signed(int(fx.weekly_sog_heat))}))
 	if String(fx.get("operative_out", "")) != "":

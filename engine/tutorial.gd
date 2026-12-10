@@ -39,7 +39,7 @@ static func done(cond: String, s: Dictionary, view: String) -> bool:
 		"met_candidate":
 			return not s.tapes.is_empty() or int(s.act) > 1
 		"paid_agent":
-			return not s.payments.is_empty() or s.agents.values().any(func(a): return a.get("promise_kept", false)) or int(s.act) > 1
+			return not s.payments.is_empty() or s.agents.values().any(func(a): return int(a.get("paid_usd", 0)) > 0) or int(s.act) > 1
 		"closed_act":
 			return s.get("close_requested", false) or int(s.act) > 1
 	return false

@@ -49,6 +49,12 @@ static func build(view: String) -> Control:
 		frame.add_child(bg)
 		frame.add_child(Style.gradient(Color(0, 0, 0, 0.72), Color(0, 0, 0, 0.0), Rect2(0, 0, FRAME.size.x, 150)))
 	frame.add_child(_content(view))
+	if Game.last_error != "":
+		var err := Style.panel(Color("#4a1814", 0.94), 10, Color("#f2b994", 0.7), 1)
+		err.name = "module-error"
+		err.position = Vector2(28, FRAME.size.y - 54)
+		err.add_child(Style.para(Game.last_error, FRAME.size.x - 80, Style.mono(), 14, Color("#f5d0c5")))
+		frame.add_child(err)
 	root.add_child(frame)
 	root.add_child(_edge(view))
 	return root
@@ -126,6 +132,9 @@ static func _edge(current: String) -> Control:
 		b.name = "edge-" + v
 		b.focus_mode = Control.FOCUS_NONE
 		b.disabled = not unlocked
+		b.clip_contents = true
+		if not unlocked:
+			b.tooltip_text = T.t("desk.locked")
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 82)
 		var cur: bool = v == current
@@ -137,14 +146,14 @@ static func _edge(current: String) -> Control:
 		b.add_theme_stylebox_override("disabled", Style.box(Color(0, 0, 0, 0)))
 		b.set_meta("current", cur)
 		b.pressed.connect(Game.open.bind(v))
-		var h := Style.hbox(6)
-		h.position = Vector2(6, 10)
+		var h := Style.hbox(4)
+		h.position = Vector2(4, 10)
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var tex := Style.art(MINI[v], Rect2(0, 0, 50, 46))
-		tex.custom_minimum_size = Vector2(50, 46)
+		var tex := Style.art(MINI[v], Rect2(0, 0, 42, 40))
+		tex.custom_minimum_size = Vector2(42, 40)
 		h.add_child(tex)
 		var name_key: String = "inbox.name" if v == "inbox" else "module.%s.name" % v
-		var lbl := Style.para(T.t(name_key) + ("\n[%d]" % Modules.hotkey(v) if unlocked else ""), 96, Style.form(), 13, Style.PAPER)
+		var lbl := Style.para(T.t(name_key) + ("\n[%d]" % Modules.hotkey(v) if unlocked else ""), 86, Style.form(), 13, Style.PAPER)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		h.add_child(lbl)
 		b.add_child(h)

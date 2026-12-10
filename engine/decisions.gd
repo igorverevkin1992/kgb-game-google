@@ -12,6 +12,8 @@ static func by_id(content: Dictionary, id: String) -> Dictionary:
 
 
 static func option(d: Dictionary, option_id: String) -> Dictionary:
+	if d.is_empty():
+		return {}
 	for o in d.options:
 		if o.option_id == option_id:
 			return o
@@ -30,6 +32,12 @@ static func triggered(s: Dictionary, d: Dictionary) -> bool:
 		return false
 	if t.flag != "" and not s.flags.has(t.flag):
 		return false
+	for f in t.get("flags_all", []):
+		if not s.flags.has(f):
+			return false
+	for f in t.get("forbid_flags", []):
+		if s.flags.has(f):
+			return false
 	return true
 
 

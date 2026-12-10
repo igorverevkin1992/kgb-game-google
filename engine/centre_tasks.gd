@@ -73,7 +73,8 @@ static func answer_error(s: Dictionary, content: Dictionary, task_id: String, an
 		if not s.read_cables.has(id):
 			return "Сначала изучите материалы, на которые ссылается Центр"
 	for q in t.questions:
-		var a: String = answers.get(q.q_id, "")
+		var raw = answers.get(q.q_id, "")
+		var a: String = raw if raw is String else ""
 		if not options(s, content, q).any(func(o): return o.id == a):
 			return "Ответьте на все пункты задания"
 	return Campaign.cost_error(s, content, fund_cost(t, answers))
@@ -83,8 +84,10 @@ static func answer_error(s: Dictionary, content: Dictionary, task_id: String, an
 static func fund_cost(t: Dictionary, answers: Dictionary) -> int:
 	var n := 0
 	for q in t.questions:
+		var raw = answers.get(q.q_id, "")
+		var a: String = raw if raw is String else ""
 		for o in q.get("options", []):
-			if o.id == answers.get(q.q_id, "") and o.has("effects"):
+			if o.id == a and o.has("effects"):
 				n += int(o.effects.get("fund_usd", 0))
 	return n
 
@@ -96,7 +99,8 @@ static func evaluate(s: Dictionary, content: Dictionary, t: Dictionary, answers:
 	var wrong := 0
 	var effects: Array = []
 	for q in t.questions:
-		var a: String = answers.get(q.q_id, "")
+		var raw = answers.get(q.q_id, "")
+		var a: String = raw if raw is String else ""
 		var right := correct(s, content, q)
 		if right != "" and a != right:
 			wrong += 1

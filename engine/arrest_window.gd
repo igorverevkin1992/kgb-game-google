@@ -94,6 +94,8 @@ static func action_error(s: Dictionary, content: Dictionary, id: String, action:
 		return "По этому делу мера уже выбрана"
 	if action == "natural" and c.natural == "":
 		return "Естественный провал здесь не обосновать"
+	if action == "natural" and int(s.week) + int(content.balance.list.natural_prep_weeks) > int(config(content).to):
+		return "До закрытия окна не успеть подготовить естественный провал"
 	if action == "game" and not c.game:
 		return "Для оперативной игры агент не годится"
 	return ""
@@ -107,14 +109,18 @@ static func preview(s: Dictionary, content: Dictionary, id: String, action: Stri
 	match action:
 		"arrest":
 			out.mole_hunt = int(b.howard_mole_hunt) if c.howard else int(b.plain_mole_hunt)
-			if not c.howard and plain_tonight(s, content) + 1 > int(b.cascade_after):
+			var pt := plain_tonight(s, content)
+			if not c.howard and pt + 1 > int(b.cascade_after):
 				out.cascade = true
-				out.mole_hunt += int(b.cascade_mole_hunt)
+				if pt == int(b.cascade_after):
+					out.mole_hunt += int(b.cascade_mole_hunt)
 		"natural":
 			out.mole_hunt = int(b.natural_mole_hunt)
 		"game":
 			out.mole_hunt = int(b.game_mole_hunt)
 			out.pressure = int(b.game_critical_pressure) if c.damage == "critical" else int(b.game_pressure)
+	if out.mole_hunt > 0 and s.flags.has("treasury_audit"):
+		out.mole_hunt = int(round(out.mole_hunt * float(content.balance.treasury.audit_mole_hunt_multiplier)))
 	return out
 
 
@@ -151,7 +157,7 @@ static func next_quota(s: Dictionary, content: Dictionary) -> Dictionary:
 	if cfg.is_empty() or s.get("list") == null:
 		return {}
 	for q in cfg.quotas:
-		if not s.list.quotas.has(str(q.by_week)):
+		if not s.list.quotas.has(str(q.by_week)) and int(q.by_week) >= int(s.week):
 			return q
 	return {}
 

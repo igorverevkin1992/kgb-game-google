@@ -11,8 +11,12 @@ docs/author-notes.md с источником. Источник: «<id элеме
 import json, glob, os, re, sys, datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ID_FIELDS = ['target_id', 'clue_id', 'cable_id', 'op_id', 'exam_id', 'request_id', 'dialog_id', 'id',
-             'operative_id', 'decision_id', 'card_id', 'item_id', 'task_id', 'step_id', 'view']
+FOLDER_ID = {
+    'targets': 'target_id', 'clues': 'clue_id', 'cables': 'cable_id', 'ops': 'op_id',
+    'polygraph': 'exam_id', 'requests': 'request_id', 'dialogs': 'dialog_id', 'achievements': 'id',
+    'archive': 'id', 'operatives': 'operative_id', 'decisions': 'decision_id', 'list': 'card_id',
+    'evidence': 'item_id', 'tasks': 'task_id', 'tutorial': 'step_id', 'help': 'view',
+}
 SINGLES = {'campaign': 'campaign.json', 'balance': 'balance.json', 'map': 'map/sites.json', 'cues': 'map/cues.json'}
 
 
@@ -22,7 +26,8 @@ _cache = {}
 def load(p):
     """Файл читается один раз: несколько правок одного файла копятся в одних и тех же данных."""
     if p not in _cache:
-        _cache[p] = json.load(open(p, encoding='utf-8'))
+        with open(p, encoding='utf-8') as f:
+            _cache[p] = json.load(f)
     return _cache[p]
 
 
@@ -40,16 +45,17 @@ def steps(path):
 
 
 def find_item(item_id):
-    """(файл, данные, элемент) — элемент контента с этим id."""
+    """(файл, данные, элемент) — элемент контента с этим первичным id."""
     if item_id in SINGLES:
         p = os.path.join(ROOT, 'content', SINGLES[item_id])
         d = load(p)
         return p, d, d
-    for p in sorted(glob.glob(os.path.join(ROOT, 'content', '**', '*.json'), recursive=True)):
-        d = load(p)
-        for el in (d if isinstance(d, list) else [d]):
-            if isinstance(el, dict) and any(el.get(k) == item_id for k in ID_FIELDS):
-                return p, d, el
+    for folder, id_field in FOLDER_ID.items():
+        for p in sorted(glob.glob(os.path.join(ROOT, 'content', folder, '**', '*.json'), recursive=True)):
+            d = load(p)
+            for el in (d if isinstance(d, list) else [d]):
+                if isinstance(el, dict) and el.get(id_field) == item_id:
+                    return p, d, el
     return None, None, None
 
 
@@ -74,7 +80,6 @@ def main():
                 cur['text'] = e['text']
             if e.get('note') and e['note'] != cur.get('note'):
                 cur['note'] = (cur.get('note', '') + ' / ' if cur.get('note') else '') + e['note']
-    edits = {k: v for k, v in edits.items() if not v.get('_clash')}
     ru_path = os.path.join(ROOT, 'i18n', 'ru.json')
     ru = load(ru_path)
     changed_files = {}
@@ -82,8 +87,8 @@ def main():
     applied = conflicts = missing = 0
     for src, e in edits.items():
         if e.get('note'):
-            notes.append((src, e.get('orig', ''), e.get('text'), e['note']))
-        if 'text' not in e:
+            notes.append((src, e.get('orig', ''), None if e.get('_clash') else e.get('text'), e['note']))
+        if e.get('_clash') or 'text' not in e:
             continue
         new, orig = e['text'], e.get('orig', '')
         if src.startswith('i18n:'):
@@ -126,6 +131,9 @@ def main():
     print(f'Файлов: {len(files)}, правок применено: {applied}, конфликтов с репозиторием: {conflicts}, '
           f'разных правок одного текста (не применены): {clashes}, не найдено: {missing}, заметок: {len(notes)}'
           + (' (пробный прогон)' if dry else ''))
+    if clashes or missing:
+        sys.exit(1)
 
 
-main()
+if __name__ == '__main__':
+    main()

@@ -6,8 +6,9 @@ const MONTHS_GEN := ["января", "февраля", "марта", "апрел
 
 ## Русское склонение после числа: 1 доллар, 2 доллара, 5 долларов.
 static func plural(n: int, one: String, few: String, many: String) -> String:
-	var m10 := n % 10
-	var m100 := n % 100
+	var a := absi(n)
+	var m10 := a % 10
+	var m100 := a % 100
 	if m10 == 1 and m100 != 11:
 		return one
 	if m10 >= 2 and m10 <= 4 and (m100 < 12 or m100 > 14):

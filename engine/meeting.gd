@@ -119,6 +119,11 @@ static func conversations(s: Dictionary, content: Dictionary) -> Array:
 	return content.dialogs.filter(func(d): return is_conversation(d) and conversation_error(s, content, d.dialog_id) == "")
 
 
+## Разговоры, повод для которых уже есть и которые ещё не проведены (включая ждущие среды/пятницы или средств).
+static func waiting_conversations(s: Dictionary, content: Dictionary) -> Array:
+	return content.dialogs.filter(func(d): return is_conversation(d) and not s.get("handled", {}).has(d.dialog_id) and _requires_met(s, d))
+
+
 ## Сколько дел ждёт на магнитофоне: встречи за рубежом, разговоры, повод для которых уже есть, и
 ## неразобранные донесения (день недели не важен — счётчик на столе виден и в понедельник).
 ## Встречи в Вашингтоне назначают на оперативной карте — их здесь не считаем.
@@ -129,9 +134,7 @@ static func pending_count(s: Dictionary, content: Dictionary) -> int:
 		var nxt := next_handling(s, content, t.target_id)
 		if not nxt.is_empty() and not needs_exit(nxt) and handling_error(s, content, nxt.dialog_id, true) == "":
 			n += 1
-	for d in content.dialogs:
-		if is_conversation(d) and not s.get("handled", {}).has(d.dialog_id) and _requires_met(s, d):
-			n += 1
+	n += waiting_conversations(s, content).size()
 	return n + Campaign.untaken_reports(s, content).size()
 
 
@@ -181,8 +184,14 @@ static func handling_dialogs(content: Dictionary, target_id: String) -> Array:
 	return out
 
 
+static func _handling_expired(s: Dictionary, d: Dictionary) -> bool:
+	var req: Dictionary = d.get("requires", {})
+	return req.get("polygraph", false) and s.get("polygraph") != null and s.polygraph.result != ""
+
+
 ## Ближайшая непроведённая встреча на связи или {}. Встречи с одним номером — варианты для
 ## разных исходов (например, после полиграфа): берётся та, чьи флаги уже поставлены.
+## Пропущенные предполиграфные встречи после завершения полиграфа пропускаются.
 static func next_handling(s: Dictionary, content: Dictionary, target_id: String) -> Dictionary:
 	var groups := {}
 	for d in handling_dialogs(content, target_id):
@@ -195,9 +204,15 @@ static func next_handling(s: Dictionary, content: Dictionary, target_id: String)
 		var group: Array = groups[o]
 		if group.any(func(d): return s.get("handled", {}).has(d.dialog_id)):
 			continue
-		var ready: Array = group.filter(func(d): return d.get("requires", {}).get("flags", []).all(func(f): return s.flags.has(f)))
-		return ready[0] if not ready.is_empty() else group[0]
+		var live: Array = group.filter(func(d): return not _handling_expired(s, d))
+		if live.is_empty():
+			continue
+		var ready: Array = live.filter(func(d): return d.get("requires", {}).get("flags", []).all(func(f): return s.flags.has(f)))
+		return ready[0] if not ready.is_empty() else live[0]
 	return {}
+
+
+const _PHASE_IN := ["", "в первой фазе", "во второй фазе", "в третьей фазе", "в четвёртой фазе", "в пятой фазе"]
 
 
 ## Почему нельзя провести встречу на связи ("" — можно).
@@ -211,8 +226,12 @@ static func handling_error(s: Dictionary, content: Dictionary, dialog_id: String
 	if next_handling(s, content, d.target_id).get("dialog_id", "") != dialog_id:
 		return "Эта встреча уже проведена или до неё ещё не дошла очередь."
 	var req: Dictionary = d.get("requires", {})
-	if int(s.act) < int(req.get("act", 1)):
-		return "Её можно будет провести %s." % Fmt.op_phase_in(int(req.get("act", 1)))
+	var req_act := int(req.get("act", 1))
+	if int(s.act) < req_act:
+		var in_phase: String = _PHASE_IN[req_act] if req_act >= 1 and req_act < _PHASE_IN.size() else "в фазе %d" % req_act
+		return "Её можно будет провести %s." % in_phase
+	if int(s.week) < int(req.get("week", 0)):
+		return "Время для этой встречи ещё не подошло."
 	for f in req.get("flags", []):
 		if not s.flags.has(f):
 			return "Повода для этой встречи пока нет."
@@ -226,7 +245,7 @@ static func handling_error(s: Dictionary, content: Dictionary, dialog_id: String
 		return "Встречи на связи проводятся по пятницам."
 	if s.tapes.any(func(t): return t.target_id == d.target_id and t.week == s.week):
 		return "С этим агентом вы уже встречались на этой неделе."
-	return ""
+	return Campaign.cost_error(s, content, fund_cost(d))
 
 
 static func dialog_by_id(content: Dictionary, id: String) -> Dictionary:
@@ -273,13 +292,18 @@ static func start(s: Dictionary, content: Dictionary, target_id: String, dialog_
 	var ts: Dictionary = s.targets.get(target_id, {"rapport": int(d.get("start_rapport", 40)), "paranoia": int(d.get("start_anxiety", 20))})
 	var r := int(ts.rapport)
 	var a := int(ts.paranoia)
+	var used: Array = []
+	var coercion := 0
 	# Встреча на связи: контакт — лояльность агента, настороженность — своя у встречи.
 	if is_handling(d):
 		r = int(s.agents.get(target_id, {}).get("loyalty", r))
 		a = int(d.start_anxiety)
+	elif not is_conversation(d):
+		used = ts.get("used_trumps", []).duplicate()
+		coercion = int(ts.get("coercion", 0))
 	return {
 		"target_id": target_id, "dialog_id": d.dialog_id, "beat": 0,
-		"rapport": r, "anxiety": a, "used": [], "coercion": 0,
+		"rapport": r, "anxiety": a, "used": used, "coercion": coercion,
 		"lines": [{"kind": "setting"}, {"kind": "prompt", "beat": 0}],
 	}
 

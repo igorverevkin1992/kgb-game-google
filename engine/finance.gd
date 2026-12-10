@@ -79,6 +79,21 @@ static func _date_reached(s: Dictionary, content: Dictionary, date: String, week
 	return now >= int(parts[0]) * 10000 + int(parts[1]) * 100 + int(parts[2])
 
 
+## Наличные, уже выданные агенту или идущие ему на конкретной неделе (из журнала и платежей).
+static func cash_in_week(s: Dictionary, target_id: String, week: int) -> int:
+	var n := 0
+	for p in s.get("payments", []):
+		if p.target_id == target_id and p.instrument == "cash" and int(p.week) == week:
+			n += int(p.amount)
+	for entry in s.get("log", []):
+		if int(entry.get("week", -1)) != week:
+			continue
+		var ev: Dictionary = entry.get("event", {})
+		if ev.get("type") == "tranche_delivered" and ev.get("target_id") == target_id and ev.get("instrument") == "cash":
+			n += int(ev.get("amount", 0))
+	return n
+
+
 ## Расчёт транша: {error, parts, total: {treasury, lifestyle, loyalty, ctr, structuring}}.
 static func plan(s: Dictionary, content: Dictionary, target_id: String, amount: int, instrument: String, parts: int) -> Dictionary:
 	var b: Dictionary = content.balance.finance
@@ -94,6 +109,8 @@ static func plan(s: Dictionary, content: Dictionary, target_id: String, amount: 
 		out.error = Campaign.cost_error(s, content, -amount)
 	elif parts < 1 or parts > int(b.max_parts) or (instrument != "cash" and parts != 1):
 		out.error = "Депонирование и перевод — одной суммой; наличные — от 1 до %d частей" % b.max_parts
+	elif amount < parts:
+		out.error = "Сумма слишком мала для разбивки на %d частей" % parts
 	elif instrument == "legend" and not legend_available(s, content):
 		out.error = "Легендированный перевод — только через агента с банковским контуром"
 	elif instrument == "escrow" and int(ag.loyalty) < int(b.escrow_min_loyalty):
@@ -104,24 +121,33 @@ static func plan(s: Dictionary, content: Dictionary, target_id: String, amount: 
 	var base := amount / parts
 	var paid_so_far := 0
 	var promise_done := false
+	var thr := int(b.ctr_threshold_usd)
+	var structuring_flagged := false
 	for i in parts:
 		var part := base + (amount - base * parts if i == 0 else 0)
-		var p := {"target_id": target_id, "week": int(s.week) + i, "amount": part, "instrument": instrument,
+		var pw := int(s.week) + i
+		var p := {"target_id": target_id, "week": pw, "amount": part, "instrument": instrument,
 			"ctr": false, "structuring": false, "watch": false, "treasury": 0, "lifestyle": 0, "loyalty": 0, "completes_promise": false}
 		if instrument == "legend":
 			p.lifestyle = int(round(part * 100.0 / salary(content, target_id) * float(b.lifestyle_factor) * 0.5))
 		if instrument == "cash":
 			p.lifestyle = int(round(part * 100.0 / salary(content, target_id) * float(b.lifestyle_factor)))
-			if part > int(b.ctr_threshold_usd):
+			var existing_same := cash_in_week(s, target_id, pw)
+			if part + existing_same > thr:
 				p.ctr = true
 				p.treasury += int(b.ctr_treasury)
-			if parts > 1 and i == 0 and mlca_in_force(s, content):
-				p.structuring = true
-				p.treasury += int(b.structuring_treasury)
-			elif parts > 1 and i == 0 and watch_in_force(s, content):
-				p.structuring = true
-				p.watch = true
-				p.treasury += int(b.get("structuring_watch_treasury", 0))
+			var adj_cash := cash_in_week(s, target_id, pw - 1) + cash_in_week(s, target_id, pw + 1)
+			var is_split := (parts > 1 and amount + existing_same + adj_cash > thr) or (parts == 1 and adj_cash > 0 and part + adj_cash > thr)
+			if not structuring_flagged and is_split:
+				if mlca_in_force(s, content, pw):
+					p.structuring = true
+					p.treasury += int(b.structuring_treasury)
+					structuring_flagged = true
+				elif watch_in_force(s, content, pw):
+					p.structuring = true
+					p.watch = true
+					p.treasury += int(b.get("structuring_watch_treasury", 0))
+					structuring_flagged = true
 		# Лояльность: за выполненное обещание (по инструменту) и за каждую тысячу сверх него.
 		var before := paid_so_far
 		paid_so_far += part

@@ -106,16 +106,18 @@ static func deserialize(text: String, content: Dictionary) -> Dictionary:
 	# Сохранение до писем домой: уже пришедшие письма — «старые», без штрафа за молчание.
 	if typeof(data.get("state")) == TYPE_DICTIONARY and not data.state.has("replies"):
 		var old := {}
-		for id in data.state.get("delivered_cables", []):
-			if typeof(id) == TYPE_STRING and Campaign.cable_by_id(content, id).get("reply") != null:
-				old[id] = "old"
+		var dc = data.state.get("delivered_cables", [])
+		if dc is Array:
+			for id in dc:
+				if typeof(id) == TYPE_STRING and Campaign.cable_by_id(content, id).get("reply") != null:
+					old[id] = "old"
 		data.state["replies"] = old
 	var issues: Array = []
 	var state = Schema.check(data.get("state"), _state_spec(), "", "state", issues)
 	var errors: Array = issues.filter(func(x): return x.level == "error")
 	if not errors.is_empty():
 		return {"ok": false, "error": "Сохранение не подходит к этой версии игры (%s: %s)" % [errors[0].where, errors[0].message]}
-	var known := {}
+	var known := {Delegation.RESIDENT: true}
 	for t in content.targets:
 		known[t.target_id] = true
 	for c in content.clues:
@@ -129,16 +131,40 @@ static func deserialize(text: String, content: Dictionary) -> Dictionary:
 	for d in content.dialogs:
 		known[d.dialog_id] = true
 		known[Meeting.exit_id(d.dialog_id)] = true  # встреча — выход на карте
+	for d in content.get("decisions", []):
+		known[d.decision_id] = true
+	for t in content.get("tasks", []):
+		known[t.task_id] = true
+	for e in content.get("evidence", []):
+		known[e.item_id] = true
+	for p in content.get("polygraph", []):
+		known[p.exam_id] = true
+	for card in content.get("list", []):
+		known[card.card_id] = true
+	for op in content.get("operatives", []):
+		known[op.operative_id] = true
+	for s in content.get("map", {}).get("sites", []):
+		known[s.site_id] = true
+	var pg = state.get("polygraph")
+	var lst = state.get("list")
+	var refs: Array = state.targets.keys() + state.clues + state.delivered_cables + state.planned_ops + state.op_results.keys() + state.verified.keys() + state.requests.map(func(q): return q.request_id) + state.tapes.map(func(t): return t.dialog_id) + ([] if state.meeting == null else [state.meeting.dialog_id]) + state.decisions.keys() + state.tasks.keys() + state.evidence.keys() + state.routes.keys() + ([] if pg == null else [pg.exam_id]) + ([] if lst == null else lst.cards.keys())
+	for route in state.routes.values():
+		refs.append_array(route.stops)
+		refs.append(route.operative)
 	var missing := {}
-	for id in state.targets.keys() + state.clues + state.delivered_cables + state.planned_ops + state.op_results.keys() + state.verified.keys() + state.requests.map(func(q): return q.request_id) + state.tapes.map(func(t): return t.dialog_id) + ([] if state.meeting == null else [state.meeting.dialog_id]):
+	for id in refs:
 		if not known.has(id):
 			missing[id] = true
 	if not missing.is_empty():
 		return {"ok": false, "error": "Сохранение ссылается на удалённый контент: %s" % ", ".join(missing.keys())}
-	# Цели, добавленные в контент после сохранения, получают стартовое состояние.
+	# Цели и карточки «Списка», добавленные в контент после сохранения, получают стартовое состояние.
 	for t in content.targets:
 		if not state.targets.has(t.target_id):
 			state.targets[t.target_id] = Campaign.initial_target_state(t)
+	if lst != null:
+		for card in content.get("list", []):
+			if not lst.cards.has(card.card_id):
+				lst.cards[card.card_id] = {"status": "pending", "week": 0}
 	return {"ok": true, "state": state, "saved_at": data.get("saved_at", "")}
 
 
@@ -158,6 +184,7 @@ static func _state_spec() -> Dictionary:
 		"targets": {"type": "dict", "of": Schema.obj({
 			"unlocked": {"type": "bool"}, "recruited": {"type": "bool"}, "lost": {"type": "bool"},
 			"discovered_axes": strs, "rapport": pct, "paranoia": pct, "reports_delivered": Schema.i(0),
+			"used_trumps": Schema.opt(strs), "coercion": Schema.opt(Schema.i(0)),
 		})},
 		"planned_ops": strs,
 		"routes": {"type": "dict", "of": Schema.obj({"stops": strs, "observations": Schema.arr(strs), "operative": Schema.opt(Schema.s(), "op_resident_player"), "time": Schema.opt(Schema.e(["morning", "day", "evening"]), "day"), "cleared": Schema.opt(strs, []), "tail": Schema.opt({"type": "bool"}, false)})},

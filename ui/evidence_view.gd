@@ -62,7 +62,7 @@ static func _item(s: Dictionary, it: Dictionary) -> Control:
 	var side_i := clampi(Game.evidence_side, 0, it.sides.size() - 1)
 	var side: Dictionary = it.sides[side_i]
 	var sc := ScrollContainer.new()
-	sc.set_meta("scroll_key", "evidence-" + it.item_id)
+	sc.set_meta("scroll_key", "evidence-%s-%d" % [it.item_id, side_i])
 	sc.position = Vector2(RIGHT_X, TOP)
 	sc.size = Vector2(RIGHT_W + 16, H)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

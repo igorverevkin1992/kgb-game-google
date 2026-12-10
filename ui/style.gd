@@ -213,15 +213,22 @@ static func portrait(target_id: String, w: float, tilt := -2.0) -> Control:
 	return holder
 
 
+static var _crop_textures := {}
+
+
 static func texture(name: String) -> Texture2D:
 	if PHOTO_CROPS.has(name):
 		var photo := desk_photo()
 		if photo != null:
+			var cached: AtlasTexture = _crop_textures.get(name)
+			if cached != null and cached.atlas == photo:
+				return cached
 			var at := AtlasTexture.new()
 			at.atlas = photo
 			var k := photo.get_width() / 1600.0
 			var r: Rect2 = PHOTO_CROPS[name]
 			at.region = Rect2(r.position * k, r.size * k)
+			_crop_textures[name] = at
 			return at
 	return load("res://assets/art/%s.svg" % name)
 
@@ -282,22 +289,28 @@ static func paper(c: CanvasItem, kind := "") -> CanvasItem:
 
 ## Мягкая тень под рисунком предмета: силуэт его текстуры, сдвинутый и размытый.
 static func shadow_for(tex: Texture2D, box: Vector2, offset := Vector2(8, 12), spread := 18.0, opacity := 0.55) -> TextureRect:
+	var sh := TextureRect.new()
+	sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if tex == null:
+		return sh
 	var ts := tex.get_size()
+	if ts.x <= 0.0 or ts.y <= 0.0:
+		return sh
 	var k := minf(box.x / ts.x, box.y / ts.y)
 	var drawn := ts * k
-	var sh := TextureRect.new()
 	sh.texture = tex
 	sh.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	sh.stretch_mode = TextureRect.STRETCH_SCALE
 	sh.size = drawn + Vector2(spread, spread) * 2
 	sh.position = (box - drawn) / 2 - Vector2(spread, spread) + offset
-	sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var m := ShaderMaterial.new()
-	m.shader = load("res://ui/shadow.gdshader")
-	m.set_shader_parameter("inset", Vector2(spread, spread) / sh.size)
-	m.set_shader_parameter("blur", 2.2 / maxf(sh.size.x, sh.size.y))
-	m.set_shader_parameter("opacity", opacity)
-	sh.material = m
+	var key := "shadow_%d_%d_%.2f_%.2f" % [roundi(sh.size.x), roundi(sh.size.y), spread, opacity]
+	if not _materials.has(key):
+		var m: ShaderMaterial = material("shadow").duplicate()
+		m.set_shader_parameter("inset", Vector2(spread, spread) / sh.size)
+		m.set_shader_parameter("blur", Vector2(2.2, 2.2) / sh.size)
+		m.set_shader_parameter("opacity", opacity)
+		_materials[key] = m
+	sh.material = _materials[key]
 	return sh
 
 
@@ -310,19 +323,25 @@ static func rect(color: Color, r: Rect2) -> ColorRect:
 	return c
 
 
+static var _gradients := {}
+
+
 ## Вертикальный градиент на весь прямоугольник.
 static func gradient(top: Color, bottom: Color, r: Rect2) -> TextureRect:
-	var g := Gradient.new()
-	g.set_color(0, top)
-	g.set_color(1, bottom)
-	var gt := GradientTexture2D.new()
-	gt.gradient = g
-	gt.fill_from = Vector2(0, 0)
-	gt.fill_to = Vector2(0, 1)
-	gt.width = 4
-	gt.height = 256
+	var key := "%s_%s" % [top.to_html(true), bottom.to_html(true)]
+	if not _gradients.has(key):
+		var g := Gradient.new()
+		g.set_color(0, top)
+		g.set_color(1, bottom)
+		var gt := GradientTexture2D.new()
+		gt.gradient = g
+		gt.fill_from = Vector2(0, 0)
+		gt.fill_to = Vector2(0, 1)
+		gt.width = 4
+		gt.height = 256
+		_gradients[key] = gt
 	var tr := TextureRect.new()
-	tr.texture = gt
+	tr.texture = _gradients[key]
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_SCALE
 	tr.position = r.position
@@ -380,6 +399,8 @@ static func scroll_theme() -> Theme:
 	track.set_corner_radius_all(5)
 	track.content_margin_left = 3
 	track.content_margin_right = 3
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
 	var grab := StyleBoxFlat.new()
 	grab.bg_color = Color("#b9a77f")
 	grab.set_corner_radius_all(5)
@@ -387,6 +408,8 @@ static func scroll_theme() -> Theme:
 	grab.set_border_width_all(1)
 	grab.content_margin_left = 5
 	grab.content_margin_right = 5
+	grab.content_margin_top = 5
+	grab.content_margin_bottom = 5
 	var hot := grab.duplicate()
 	hot.bg_color = Color("#e2cf9f")
 	for cls in ["VScrollBar", "HScrollBar"]:

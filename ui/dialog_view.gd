@@ -180,15 +180,24 @@ static func _meeting(s: Dictionary) -> Control:
 	var acts := Style.hbox(10)
 	var handling := Meeting.is_agreement(d)
 	var offer := Style.button(T.t("dialog.agree" if handling else "dialog.offer", {"n": d.offer_rapport}), "meeting-offer", Style.PAPER, Color("#3d5a32"), Color(Style.PAPER, 0.6), 15)
-	offer.disabled = not Meeting.can_offer(d, m)
+	var missing_axes: Array = []
+	if not handling and s.targets.has(m.target_id):
+		var target := Campaign.target_by_id(c, m.target_id)
+		missing_axes = target.approach.key_axes.filter(func(a): return not s.targets[m.target_id].discovered_axes.has(a))
+	offer.disabled = not Meeting.can_offer(d, m) or not missing_axes.is_empty()
 	offer.pressed.connect(Game.dispatch.bind({"type": "meeting_offer"}))
 	acts.add_child(offer)
 	var abort := Style.button(T.t("dialog.abort"), "meeting-abort", Style.PAPER, Color("#5a2a22"), Color(Style.PAPER, 0.6), 15)
-	abort.tooltip_text = T.t("dialog.abortHint", {"n": c.balance.meeting.anxiety_cooldown})
+	var abort_txt := T.t("dialog.abortHint", {"n": c.balance.meeting.anxiety_cooldown}) if not handling \
+		else "Прервать и вернуться в другой день."
+	abort.tooltip_text = abort_txt
 	abort.pressed.connect(Game.dispatch.bind({"type": "meeting_abort"}))
 	acts.add_child(abort)
-	acts.add_child(Style.para(T.t("dialog.abortHint", {"n": c.balance.meeting.anxiety_cooldown}), 420, Style.mono(), 12, Color(Style.PAPER, 0.6)))
+	acts.add_child(Style.para(abort_txt, 420, Style.mono(), 12, Color(Style.PAPER, 0.6)))
 	v.add_child(acts)
+	if not missing_axes.is_empty():
+		var axes_str := ", ".join(missing_axes.map(func(a): return Campaign.AXIS_NAME_RU[a]))
+		v.add_child(Style.para("Не вскрыты ведущие мотивы: %s" % axes_str, RIGHT_W, Style.mono(), 13, Color("#e2a27f")))
 	return v
 
 
@@ -215,7 +224,7 @@ static func _transcript(d: Dictionary, lines: Array, height: float, cursor: int)
 	var v := Style.vbox(8)
 	v.custom_minimum_size.x = RIGHT_W - 52
 	var codes := timecodes(d, lines)
-	var target := Control.new()
+	var target: Control = null
 	for i in lines.size():
 		var row := _line(d, lines[i], codes[i], i == cursor)
 		row.name = "line-%d" % i
@@ -228,7 +237,7 @@ static func _transcript(d: Dictionary, lines: Array, height: float, cursor: int)
 	# После раскладки строк (sort_children) позиции известны; прокрутку ставим отложенно,
 	# когда ScrollContainer обновит свой диапазон.
 	v.sort_children.connect(func():
-		var y := 1000000 if cursor < 0 else maxi(0, int(target.position.y) - 60)
+		var y := 1000000 if cursor < 0 or target == null else maxi(0, int(target.position.y) - 60)
 		scroll.set_deferred("scroll_vertical", y))
 	return scroll
 
@@ -287,12 +296,14 @@ static func _rich(d: Dictionary, line: Dictionary, w: float) -> RichTextLabel:
 	var text := T.loc(Meeting.line_text(d, line))
 	var out := text.replace("[", "[lb]")
 	for clue in Game.content.clues:
-		if clue.source.channel == "meeting" and clue.source.from == d.dialog_id and text.contains(clue.chunk):
-			var piece: String = String(clue.chunk).replace("[", "[lb]")
-			if Game.state.clues.has(clue.clue_id):
-				out = out.replace(piece, "[u]%s[/u]" % piece)
-			else:
-				out = out.replace(piece, "[url=%s][bgcolor=#e9c46a99]%s[/bgcolor][/url]" % [clue.clue_id, piece])
+		if clue.source.channel == "meeting" and clue.source.from == d.dialog_id:
+			var chunk := T.nbsp(String(clue.chunk))
+			if text.contains(chunk):
+				var piece: String = chunk.replace("[", "[lb]")
+				if Game.state.clues.has(clue.clue_id):
+					out = out.replace(piece, "[u]%s[/u]" % piece)
+				else:
+					out = out.replace(piece, "[url=%s][bgcolor=#e9c46a99]%s[/bgcolor][/url]" % [clue.clue_id, piece])
 	var r := RichTextLabel.new()
 	r.bbcode_enabled = true
 	r.fit_content = true
@@ -319,7 +330,7 @@ static func _review(s: Dictionary, tape: Dictionary) -> Control:
 	v.add_child(Style.label(T.t("dialog.reviewTitle", {"week": tape.week, "name": T.loc(tn), "outcome": T.t("dialog.outcome." + tape.outcome)}), Style.form(true), 20, Style.PAPER))
 	var slips := slip_lines(s, d, tape.lines)
 	v.add_child(Style.para(T.t("dialog.reviewHint", {"n": slips.size()}), RIGHT_W, Style.mono(), 13, Color(Style.PAPER, 0.75)))
-	var cursor := clampi(Game.tape_cursor, 0, tape.lines.size() - 1)
+	var cursor := clampi(Game.tape_cursor, 0, maxi(0, tape.lines.size() - 1))
 	v.add_child(_transcript(d, tape.lines, 470, cursor))
 	var row := Style.hbox(8)
 	for b in [["tape-back", "dialog.rewind", -1], ["tape-forward", "dialog.forward", 1]]:
@@ -354,7 +365,7 @@ static func _report_view(s: Dictionary, clue_id: String) -> Control:
 	var taken: bool = s.clues.has(clue_id)
 	var paper := Style.panel(Style.PAPER, 22, Color(Style.INK, 0.4), 1)
 	var text := T.loc(clue.text)
-	var piece: String = String(clue.get("chunk", text)).replace("[", "[lb]")
+	var piece: String = T.nbsp(String(clue.get("chunk", text))).replace("[", "[lb]")
 	var out := text.replace("[", "[lb]")
 	if taken:
 		out = out.replace(piece, "[u]%s[/u]" % piece)
@@ -395,9 +406,9 @@ static func slip_lines(s: Dictionary, d: Dictionary, lines: Array) -> Array:
 	for i in lines.size():
 		if Meeting.speaker(lines[i]) != "them":
 			continue
-		var text := String(Meeting.line_text(d, lines[i]).get("ru", ""))
+		var text := T.loc(Meeting.line_text(d, lines[i]))
 		for clue in Game.content.clues:
-			if clue.source.channel == "meeting" and clue.source.from == d.dialog_id and not s.clues.has(clue.clue_id) and text.contains(clue.chunk):
+			if clue.source.channel == "meeting" and clue.source.from == d.dialog_id and not s.clues.has(clue.clue_id) and text.contains(T.nbsp(String(clue.chunk))):
 				out.append(i)
 				break
 	return out
@@ -412,7 +423,7 @@ static func _candidates(s: Dictionary) -> Control:
 	v.custom_minimum_size = Vector2(RIGHT_W, 0)
 	v.add_child(Style.para(T.t("dialog.intro"), RIGHT_W, Style.mono(), 14, Style.PAPER))
 	# Разговоры, которых ждут сейчас (инициативник, подчинённый, инспектор, родные).
-	for d in Meeting.conversations(s, c):
+	for d in Meeting.waiting_conversations(s, c):
 		var cp := Style.panel(Color(0.12, 0.05, 0.04, 0.85), 14, Color(Style.PAPER, 0.3), 1)
 		cp.name = "conversation-" + d.dialog_id
 		var crow := Style.hbox(16)
@@ -535,32 +546,47 @@ static func _map_slot(s: Dictionary, d: Dictionary, err: String, node_name: Stri
 	return box
 
 
+static func _fx_parts(fx: Dictionary) -> Array:
+	var parts: Array = []
+	if int(fx.get("loyalty", 0)) != 0:
+		parts.append(T.t("dialog.stake.loyalty", {"n": Fmt.signed(int(fx.loyalty))}))
+	if int(fx.get("lifestyle", 0)) != 0:
+		parts.append(T.t("dialog.stake.lifestyle", {"n": Fmt.signed(int(fx.lifestyle))}))
+	if not fx.get("clue_ids", []).is_empty():
+		parts.append(T.t("dialog.stake.reports", {"n": fx.clue_ids.size()}))
+	if int(fx.get("polygraph_slots", 0)) > 0:
+		parts.append(T.t("dialog.stake.polygraph", {"n": fx.polygraph_slots}))
+	if int(fx.get("sog_heat", 0)) != 0:
+		parts.append(T.t("dialog.stake.sog", {"n": Fmt.signed(int(fx.sog_heat))}))
+	if int(fx.get("mole_hunt", 0)) != 0:
+		var mh := int(fx.mole_hunt)
+		if mh > 0 and Game.state.get("flags", []).has("treasury_audit"):
+			mh = int(round(mh * float(Game.content.balance.treasury.audit_mole_hunt_multiplier)))
+		parts.append(T.t("dialog.stake.mole", {"n": Fmt.signed(mh)}))
+	if int(fx.get("centre_trust", 0)) != 0:
+		parts.append(T.t("dialog.stake.trust", {"n": Fmt.signed(int(fx.centre_trust))}))
+	if int(fx.get("moscow_pressure", 0)) != 0:
+		parts.append(T.t("dialog.stake.pressure", {"n": Fmt.signed(int(fx.moscow_pressure))}))
+	if int(fx.get("fund_usd", 0)) != 0:
+		parts.append(T.t("cipher.fx.fund", {"usd": Fmt.usd(int(fx.fund_usd))}))
+	if int(fx.get("family", 0)) != 0:
+		parts.append(T.t("family.fxShort", {"d": Fmt.signed(int(fx.family))}))
+	return parts
+
+
 ## Ставки встречи на связи: что даст договорённость и что будет при срыве.
 static func _stakes(d: Dictionary) -> String:
-	var parts: Array = []
-	var ok: Dictionary = d.get("success", {})
-	if int(ok.get("loyalty", 0)) != 0:
-		parts.append(T.t("dialog.stake.loyalty", {"n": Fmt.signed(int(ok.loyalty))}))
-	if int(ok.get("lifestyle", 0)) != 0:
-		parts.append(T.t("dialog.stake.lifestyle", {"n": Fmt.signed(int(ok.lifestyle))}))
-	if not ok.get("clue_ids", []).is_empty():
-		parts.append(T.t("dialog.stake.reports", {"n": ok.clue_ids.size()}))
-	if int(ok.get("polygraph_slots", 0)) > 0:
-		parts.append(T.t("dialog.stake.polygraph", {"n": ok.polygraph_slots}))
-	if int(ok.get("sog_heat", 0)) != 0:
-		parts.append(T.t("dialog.stake.sog", {"n": Fmt.signed(int(ok.sog_heat))}))
-	if int(ok.get("mole_hunt", 0)) != 0:
-		parts.append(T.t("dialog.stake.mole", {"n": Fmt.signed(int(ok.mole_hunt))}))
-	if int(ok.get("centre_trust", 0)) != 0:
-		parts.append(T.t("dialog.stake.trust", {"n": Fmt.signed(int(ok.centre_trust))}))
-	if int(ok.get("moscow_pressure", 0)) != 0:
-		parts.append(T.t("dialog.stake.pressure", {"n": Fmt.signed(int(ok.moscow_pressure))}))
-	if Meeting.is_conversation(d):
-		if parts.is_empty():
-			return T.t("dialog.stakesTalkPlain", {"n": d.offer_rapport})
-		return T.t("dialog.stakesTalk", {"n": d.offer_rapport, "ok": ", ".join(parts)})
+	var parts := _fx_parts(d.get("success", {}))
 	var fail = d.get("failure")
-	return T.t("dialog.stakes", {"ok": ", ".join(parts), "fail": Fmt.signed(int(fail.loyalty)) if fail != null else "0",
+	var fail_parts := _fx_parts(fail) if fail is Dictionary else []
+	if Meeting.is_conversation(d):
+		var out := T.t("dialog.stakesTalkPlain", {"n": d.offer_rapport}) if parts.is_empty() \
+			else T.t("dialog.stakesTalk", {"n": d.offer_rapport, "ok": ", ".join(parts)})
+		if not fail_parts.is_empty():
+			out += " При срыве: %s." % ", ".join(fail_parts)
+		return out
+	var fail_str := ", ".join(fail_parts) if not fail_parts.is_empty() else (Fmt.signed(int(fail.loyalty)) if fail is Dictionary else "0")
+	return T.t("dialog.stakes", {"ok": ", ".join(parts), "fail": fail_str,
 		"sog": Game.content.balance.meeting.get("handling_sog_heat", 2), "n": d.offer_rapport})
 
 

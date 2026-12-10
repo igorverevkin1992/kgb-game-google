@@ -24,12 +24,14 @@ static func build() -> Control:
 	var dirs := Cipher.directives(s, Game.content)
 	var selected := _selected(dirs)
 	var notebook_week: int = s.week
+	var notebook_act: int = s.act
 	if Game.cipher_tab == "incoming" and not selected.is_empty():
 		notebook_week = selected.week
+		notebook_act = selected.act
 	var left := Style.vbox(14)
 	left.position = Vector2(28, TOP)
 	left.custom_minimum_size = Vector2(LEFT_W, 0)
-	left.add_child(_notebook(s.act if selected.is_empty() else selected.act, notebook_week))
+	left.add_child(_notebook(notebook_act, notebook_week))
 	left.add_child(_tabs(s, dirs))
 	if Game.cipher_tab == "incoming":
 		left.add_child(_directive_list(s, dirs, selected))

@@ -8,8 +8,9 @@ mkdir -p build && touch build/.gdignore
 # Полный прогон снимает все экраны заново: старые скриншоты (переименованных или удалённых
 # сценариев) не остаются в папке. С фильтром — остальные снимки не трогаем.
 if [ $# -eq 0 ]; then rm -rf build/screens; fi
-G=$(tools/get-godot.sh)
+G=$(tools/get-godot.sh) || exit 1
 LOG=$(mktemp)
+trap 'rm -f "$LOG" "$LOG.check"' EXIT
 # Сначала — компилируются ли все скрипты (скрипт с ошибкой в сцене заставляет Godot висеть).
 timeout 120 "$G" --headless --path . --audio-driver Dummy res://tools/check_scripts.tscn > "$LOG.check" 2>&1
 ccode=$?

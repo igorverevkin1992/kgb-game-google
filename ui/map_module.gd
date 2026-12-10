@@ -156,8 +156,9 @@ static func _plan_panel(panel: VBoxContainer) -> void:
 			var op_id: String = Game.map_draft.op_id
 			var who: String = Game.map_draft.get("operative", Delegation.RESIDENT)
 			var time: String = Game.map_draft.get("time", "day")
-			Game.map_draft = {"op_id": "", "stops": []}
-			Game.dispatch({"type": "plan_op", "op_id": op_id, "route": stops, "operative": who, "time": time}))
+			Game.dispatch({"type": "plan_op", "op_id": op_id, "route": stops, "operative": who, "time": time})
+			if Game.last_error == "":
+				Game.set_map_draft("", []))
 		actions.add_child(confirm)
 		var reset := Style.button(T.t("sdr.plan.reset"), "reset-route")
 		reset.pressed.connect(Game.set_map_draft.bind(draft.op_id, []))
@@ -224,7 +225,7 @@ static func _planned(panel: VBoxContainer, cancellable: bool, departable: bool) 
 			var c := Style.button(T.t("sdr.cancel"), "cancel-" + id)
 			c.pressed.connect(Game.dispatch.bind({"type": "cancel_op", "op_id": id}))
 			box.add_child(c)
-		if departable and who != Delegation.RESIDENT:
+		if departable and who != Delegation.RESIDENT and s.meeting == null:
 			var rb := Style.button(T.t("sdr.executor.report", {"name": T.loc(Delegation.operative(Game.content, who).name).get_slice(" — ", 0)}), "report-" + id, Style.PAPER, Color(0, 0, 0, 0.25), Style.PAPER)
 			rb.pressed.connect(_resolve.bind({"op_id": id, "step": 3, "verdict": false, "marks": [], "result": "", "delegated": true}, "auto"))
 			box.add_child(rb)
@@ -247,7 +248,10 @@ static func _cue_text(tag: String, stop := 0) -> String:
 ## Графики наружки от агента в ФБР: видно, будет ли хвост на этом выходе.
 static func _schedule_note(op: Dictionary) -> String:
 	if op.has("meeting_dialog"):
-		return T.t("sdr.meeting.chance", {"p": Meeting.exit_tail_chance(Game.state, Game.content), "mole": int(Game.content.balance.meeting.get("exit_tail_mole_hunt", 15))})
+		var mole := int(Game.content.balance.meeting.get("exit_tail_mole_hunt", 15))
+		if Game.state.flags.has("treasury_audit"):
+			mole = int(round(mole * float(Game.content.balance.treasury.audit_mole_hunt_multiplier)))
+		return T.t("sdr.meeting.chance", {"p": Meeting.exit_tail_chance(Game.state, Game.content), "mole": mole})
 	var s: Dictionary = Game.state
 	var src := ""
 	for t in Game.content.targets:
@@ -295,9 +299,11 @@ static func _executor(draft: Dictionary) -> Control:
 
 static func _resolve(run: Dictionary, decision: String) -> void:
 	Game.dispatch({"type": "resolve_op", "op_id": run.op_id, "decision": decision})
+	if Game.last_error != "":
+		return
 	# Маршрут чист — встреча на месте: сразу беседа на «Тембре» (запись идёт).
 	if Game.state.meeting != null:
-		Game.set_sdr_run({})
+		Game.sdr_run = {}
 		Game.open("dialog")
 		return
 	var r: Dictionary = run.duplicate()
@@ -451,10 +457,9 @@ static func _situation_block() -> Control:
 	box.name = "situation"
 	var v := Style.vbox(5)
 	v.add_child(Style.label(T.t("sdr.situation.title").to_upper(), Style.form(true), 15, Style.PAPER_LIGHT))
-	var times: Dictionary = c.balance.sdr.get("times", {})
 	var base: Array = []
 	for t in Paperwork.TIMES:
-		base.append("%s %s" % [T.t("sdr.time." + t), Fmt.signed(int(times.get(t, 0)))])
+		base.append("%s %s" % [T.t("sdr.time." + t), Fmt.signed(Paperwork.time_heat(c, t))])
 	v.add_child(Style.para(T.t("sdr.situation.base", {"list": ", ".join(base)}), PANEL_W - 20, Style.mono(), 12, Color(Style.PAPER, 0.85)))
 	var act := Paperwork.active_situations(s, c)
 	if act.is_empty():

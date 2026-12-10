@@ -49,7 +49,7 @@ static func build() -> Control:
 	cols.add_child(_grid(s, c))
 	var ds := ScrollContainer.new()
 	ds.name = "card-detail-scroll"
-	ds.set_meta("scroll_key", "card-detail")
+	ds.set_meta("scroll_key", "card-detail-" + Game.card_selected)
 	ds.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	ds.custom_minimum_size.x = DETAIL_W + 16
 	ds.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -73,7 +73,7 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 		for x in cfg.quotas:
 			if int(x.by_week) == w:
 				q = x
-		var d := Campaign.week_date(c, int(s.act), w)
+		var d := Campaign.week_date(c, ArrestWindow.act_of(c), w)
 		var txt := T.t("counterintel.week", {"week": w, "date": "%d.%02d" % [d.day, d.month]})
 		if not q.is_empty():
 			var res: String = s.list.quotas.get(str(w), "")
@@ -147,6 +147,7 @@ static func _card(s: Dictionary, card: Dictionary) -> Control:
 	var b := Button.new()
 	b.name = "card-" + card.card_id
 	b.focus_mode = Control.FOCUS_NONE
+	b.clip_contents = true
 	b.custom_minimum_size = Vector2(CARD_W, CARD_H * maxf(1.0, Style.text_scale))
 	var done: bool = ArrestWindow.DONE.has(st)
 	var sb := Style.box(Color("#e8dcb8") if not done else Color("#b9ad8c"), Style.OCHRE if sel else Color(0, 0, 0, 0.3), 3 if sel else 1, 2, 0)
@@ -218,7 +219,7 @@ static func _fx_text(fx: Dictionary) -> String:
 	if int(fx.mole_hunt) != 0:
 		parts.append("%s %s" % [T.t("risk.mole_hunt"), Fmt.signed(int(fx.mole_hunt))])
 	if int(fx.pressure) != 0:
-		parts.append("%s +%d" % [T.t("risk.moscow_pressure"), fx.pressure])
+		parts.append("%s %s" % [T.t("risk.moscow_pressure"), Fmt.signed(int(fx.pressure))])
 	if fx.cascade:
 		parts.append(T.t("counterintel.cascade"))
 	return ", ".join(parts) if not parts.is_empty() else T.t("cipher.fx.none")

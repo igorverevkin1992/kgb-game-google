@@ -3,7 +3,7 @@ shader_type canvas_item;
 // Прямоугольник тени шире рисунка на inset с каждой стороны — размытию есть куда растечься.
 
 uniform vec2 inset = vec2(0.05, 0.05);
-uniform float blur = 0.01;
+uniform vec2 blur = vec2(0.01, 0.01);
 uniform float opacity : hint_range(0.0, 1.0) = 0.55;
 
 float alpha_at(sampler2D tex, vec2 uv) {

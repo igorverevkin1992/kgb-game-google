@@ -2,8 +2,9 @@
 # Unit-тесты движка: tools/test.sh [фильтр]
 set -uo pipefail
 cd "$(dirname "$0")/.."
-G=$(tools/get-godot.sh)
+G=$(tools/get-godot.sh) || exit 1
 LOG=$(mktemp)
+trap 'rm -f "$LOG" "$LOG.check"' EXIT
 # Сначала — компилируются ли все скрипты (скрипт с ошибкой в сцене заставляет Godot висеть).
 timeout 120 "$G" --headless --path . --audio-driver Dummy res://tools/check_scripts.tscn > "$LOG.check" 2>&1
 ccode=$?

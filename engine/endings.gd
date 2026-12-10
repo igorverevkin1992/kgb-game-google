@@ -17,7 +17,7 @@ const FINAL := ["clean_triumph", "pyrrhic_victory", "shadow_exchange", "double_b
 
 static func final(s: Dictionary, content: Dictionary) -> String:
 	var b: Dictionary = content.balance.endings
-	if s.flags.has(Polygraph.FAIL_FLAG) or s.flags.has("retest_failed") or int(s.risks.treasury) >= 100:
+	if s.flags.has(Polygraph.FAIL_FLAG) or s.flags.has(Polygraph.ABSENT_FLAG) or s.flags.has("retest_failed") or int(s.risks.treasury) >= 100:
 		return "shadow_exchange"
 	if s.flags.has(Dangle.DANGLE_FLAG) or (s.flags.has("kronos_frozen") and int(s.centre_trust) < int(b.double_bottom_trust_below)) \
 			or (s.flags.has("inspector_report_bad") and int(s.centre_trust) < int(b.get("inspector_trust_below", 35))):

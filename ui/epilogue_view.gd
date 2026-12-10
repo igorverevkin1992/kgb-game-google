@@ -63,6 +63,7 @@ static func build() -> Control:
 	# Длинный лист прокручивается; кнопки листания — внизу листа.
 	var sc := ScrollContainer.new()
 	sc.name = "epilogue-scroll"
+	sc.set_meta("scroll_key", "epilogue-%d" % i)
 	sc.position = Vector2((1600 - W) / 2, 60)
 	sc.size = Vector2(W + 16, 780)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

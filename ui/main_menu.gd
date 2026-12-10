@@ -8,6 +8,9 @@ const PAPER_X := 640.0
 const PAPER_W := 840.0
 
 
+static var _shade_tex: GradientTexture2D = null
+
+
 static func build() -> Control:
 	var root := Control.new()
 	root.name = "main-menu"
@@ -30,15 +33,19 @@ static func build() -> Control:
 		bg.modulate = Color(0.34, 0.32, 0.3)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(bg)
-		var shade := Style.gradient(Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.0), Rect2(0, 0, 1600, 900))
-		var g := Gradient.new()
-		g.set_color(0, Color(0.02, 0.015, 0.01, 0.85))
-		g.set_color(1, Color(0.02, 0.015, 0.01, 0.0))
-		var gt := GradientTexture2D.new()
-		gt.gradient = g
-		gt.fill_from = Vector2(0.1, 0.5)
-		gt.fill_to = Vector2(0.75, 0.5)
-		shade.texture = gt
+		if _shade_tex == null:
+			var g := Gradient.new()
+			g.set_color(0, Color(0.02, 0.015, 0.01, 0.85))
+			g.set_color(1, Color(0.02, 0.015, 0.01, 0.0))
+			_shade_tex = GradientTexture2D.new()
+			_shade_tex.gradient = g
+			_shade_tex.fill_from = Vector2(0.1, 0.5)
+			_shade_tex.fill_to = Vector2(0.75, 0.5)
+		var shade := TextureRect.new()
+		shade.texture = _shade_tex
+		shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		shade.stretch_mode = TextureRect.STRETCH_SCALE
+		shade.size = Vector2(1600, 900)
 		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(shade)
 
@@ -54,8 +61,9 @@ static func build() -> Control:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 36
 	v.add_child(gap)
-	var info := Saves.slot_info(Game.storage, Saves.AUTOSAVE, Game.content)
-	var can_continue: bool = Game.has_save() and Game.state.get("ending") == null
+	var info := Game.slot_info(Saves.AUTOSAVE)
+	var ending = Game.state.get("ending")
+	var can_continue: bool = Game.has_save() and (ending == null or (ending == Campaign.DEMO_END and not Game.demo_build) or Endings.is_final(ending))
 	if can_continue:
 		v.add_child(_item("continue", T.t("menu.continue"), Game.menu_continue))
 		if not info.is_empty():
@@ -71,7 +79,8 @@ static func build() -> Control:
 	v.add_child(_item("load", T.t("menu.load"), Game.set_menu_page.bind("load")))
 	v.add_child(_item("settings", T.t("menu.settings"), Game.set_menu_page.bind("settings")))
 	v.add_child(_item("about", T.t("menu.about"), Game.set_menu_page.bind("about")))
-	v.add_child(_item("quit", T.t("menu.quit"), Game.quit_game))
+	if not OS.has_feature("web"):
+		v.add_child(_item("quit", T.t("menu.quit"), Game.quit_game))
 	root.add_child(v)
 	var ver := Style.label(T.t("menu.version", {"v": ProjectSettings.get_setting("application/config/version", "")}), Style.mono(), 12, Color(Style.PAPER, 0.4), false)
 	ver.position = Vector2(LEFT_X, 860)
@@ -139,6 +148,7 @@ static func _page(page: String) -> Control:
 	# Длинный пункт (настройки, загрузка) прокручивается.
 	var sc := ScrollContainer.new()
 	sc.name = "menu-page-scroll"
+	sc.set_meta("scroll_key", "menu-page-" + page)
 	sc.position = Vector2(PAPER_X, 60)
 	sc.size = Vector2(PAPER_W + 16, 780)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -169,18 +179,18 @@ static func _load_page(v: VBoxContainer) -> void:
 	v.add_child(Overlays._h3(T.t("saves.manual")))
 	for i in Saves.MANUAL_SLOTS.size():
 		var slot: String = Saves.MANUAL_SLOTS[i]
-		var info := Saves.slot_info(st, slot, Game.content)
+		var info := Game.slot_info(slot)
 		if info.is_empty():
 			continue
 		any = true
 		v.add_child(_load_row(slot, "%s   %s" % [T.t("saves.slot", {"n": i + 1}), Overlays._slot_label(info)]))
 	var list := Saves.list_checkpoints(st)
 	list.reverse()
-	var cps: Array = list.filter(func(x): return not Saves.slot_info(st, x, Game.content).is_empty())
+	var cps: Array = list.filter(func(x): return not Game.slot_info(x).is_empty())
 	v.add_child(Overlays._h3(T.t("saves.checkpoints")))
 	for slot in cps:
 		any = true
-		v.add_child(_load_row(slot, Overlays._slot_label(Saves.slot_info(st, slot, Game.content))))
+		v.add_child(_load_row(slot, Overlays._slot_label(Game.slot_info(slot))))
 	if not any:
 		v.add_child(Style.label(T.t("menu.noSaves"), Style.mono(), 14, Style.INK))
 	if Game.menu_error != "":

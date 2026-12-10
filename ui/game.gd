@@ -122,6 +122,21 @@ var report_selected := ""
 var tape_cursor := 0
 
 
+var _slot_info_cache := {}
+
+
+func slot_info(slot: String) -> Dictionary:
+	if storage == null:
+		return {}
+	if not _slot_info_cache.has(slot):
+		_slot_info_cache[slot] = Saves.slot_info(storage, slot, content)
+	return _slot_info_cache[slot]
+
+
+func _invalidate_slots() -> void:
+	_slot_info_cache.clear()
+
+
 func _ready() -> void:
 	# Консольные инструменты (validate, unit-тесты) запускаются через --script: игре там делать нечего.
 	if OS.get_cmdline_args().has("--script"):
@@ -131,10 +146,12 @@ func _ready() -> void:
 		return
 	if storage == null:
 		storage = Saves.FileStorage.new()
-	sound = SoundBank.new()
-	add_child(sound)
 	steam = SteamBridge.new()
 	add_child(steam)
+	if steam.restarting:
+		return
+	sound = SoundBank.new()
+	add_child(sound)
 	telemetry = Telemetry.new()
 	add_child(telemetry)
 	# Отладочные ключи (--act=N, --new, --desk) в релизной сборке не действуют.
@@ -187,6 +204,7 @@ func _start_telemetry() -> void:
 ## Для тестов интерфейса: чистое хранилище в памяти и заданное состояние.
 func reset_for_test(new_state: Dictionary = {}, mem_storage = null) -> void:
 	storage = mem_storage if mem_storage != null else Saves.MemoryStorage.new()
+	_invalidate_slots()
 	Overlays.reset_service()
 	Overlays.service_tab = "saves"
 	state = new_state if not new_state.is_empty() else Campaign.new_campaign(content).state
@@ -224,6 +242,8 @@ func _process(delta: float) -> void:
 	_idle += delta
 	if menu_open or state.is_empty() or state.get("ending") != null or _idle > IDLE_LIMIT:
 		return
+	if steam != null and steam.overlay_open:
+		return
 	if not get_window().has_focus():
 		return
 	_play_acc += delta
@@ -254,6 +274,7 @@ func flush_play_time() -> void:
 		return
 	_stamp_time(state)
 	storage.write(Saves.AUTOSAVE, Saves.serialize(state))
+	_invalidate_slots()
 
 
 func _notification(what: int) -> void:
@@ -271,11 +292,13 @@ func dispatch(action: Dictionary) -> void:
 		changed.emit()
 		return
 	if steam != null:
-		for id in Achievements.unlocked_by(content, r.events):
-			steam.unlock(id)
+		steam.unlock_many(Achievements.unlocked_by(content, r.events))
 	_stamp_time(r.state)
 	Saves.persist(storage, prev, r.state, content)
+	_invalidate_slots()
 	state = r.state
+	if state.phase != prev.phase or state.week != prev.week:
+		sdr_run = {}
 	_event_sound(r.events)
 	if state.ending == null:
 		for e in r.events:
@@ -285,8 +308,9 @@ func dispatch(action: Dictionary) -> void:
 	# Встреча закончилась — на магнитофоне сразу её катушка, головка на последней строке.
 	if prev.meeting != null and state.meeting == null:
 		meeting_trump = ""
-		tape_selected = state.tapes.size() - 1
-		tape_cursor = state.tapes[-1].lines.size() - 1
+		if not state.tapes.is_empty():
+			tape_selected = state.tapes.size() - 1
+			tape_cursor = maxi(0, state.tapes[-1].lines.size() - 1)
 	last_events = r.events
 	last_error = ""
 	saved_at = Time.get_ticks_msec()
@@ -318,7 +342,10 @@ func new_game(ironman := false) -> void:
 		r.state.flags.append(Campaign.DEMO_FLAG)
 	_play_acc = 0.0
 	Saves.persist(storage, null, r.state, content)
+	_invalidate_slots()
 	state = r.state
+	save_notice = ""
+	_sync_ambient()
 	last_events = r.events
 	_clear_ui()
 	saved_at = Time.get_ticks_msec()
@@ -365,7 +392,9 @@ func continue_full() -> void:
 		changed.emit()
 		return
 	Saves.persist(storage, prev, r.state, content)
+	_invalidate_slots()
 	state = r.state
+	_sync_ambient()
 	last_events = r.events
 	_clear_ui()
 	phase_card = int(prev.act)
@@ -375,6 +404,8 @@ func continue_full() -> void:
 
 ## Название платформы для служебной строки (подставляется из кода, не из ru.json).
 func platform_name() -> String:
+	if OS.has_feature("web"):
+		return "Web"
 	return "VK Play" if vkplay_build else "Steam"
 
 
@@ -404,12 +435,16 @@ func sync_achievements() -> void:
 
 
 func load_game(slot: String) -> String:
+	flush_play_time()
 	var r := Saves.load_slot(storage, slot, content)
 	if not r.ok:
 		return r.error
 	_play_acc = 0.0
 	storage.write(Saves.AUTOSAVE, Saves.serialize(r.state))
+	_invalidate_slots()
 	state = r.state
+	save_notice = ""
+	_sync_ambient()
 	sync_achievements()
 	last_events = []
 	_clear_ui()
@@ -422,6 +457,7 @@ func save_to_slot(slot: String) -> bool:
 	flush_play_time()
 	var ok := Saves.save_manual(storage, slot, state)
 	if ok:
+		_invalidate_slots()
 		saved_at = Time.get_ticks_msec()
 		changed.emit()
 	return ok
@@ -447,6 +483,9 @@ func open(v: String) -> void:
 				help_open = v
 			if telemetry != null:
 				telemetry.view_opened(state, v)
+		last_error = ""
+		if sdr_run.get("result", "") != "":
+			sdr_run = {}
 		view = v
 		analyst_open = false
 		service_open = false
@@ -458,6 +497,9 @@ func close() -> void:
 	epilogue_page = -1
 	phase_card = 0
 	view = ""
+	last_error = ""
+	if sdr_run.get("result", "") != "":
+		sdr_run = {}
 	analyst_open = false
 	service_open = false
 	changed.emit()
@@ -518,7 +560,7 @@ func close_help() -> void:
 
 ## Есть ли что продолжать: автосохранение на диске.
 func has_save() -> bool:
-	return storage != null and not Saves.slot_info(storage, Saves.AUTOSAVE, content).is_empty()
+	return storage != null and not slot_info(Saves.AUTOSAVE).is_empty()
 
 
 func open_menu() -> void:
@@ -554,6 +596,7 @@ func menu_continue() -> void:
 		changed.emit()
 		return
 	state = loaded.state
+	_sync_ambient()
 	sync_achievements()
 	save_notice = ""
 	menu_open = false
@@ -683,7 +726,7 @@ func set_setting(key: String, value: Variant) -> void:
 	if key == "author":
 		_prepare_author()
 	if key == "telemetry" and telemetry != null:
-		telemetry.enabled = bool(value)
+		telemetry.enabled = bool(value) and not release_build
 	if key == "fullscreen":
 		_apply_window()
 	storage.write(SETTINGS_SLOT, JSON.stringify(settings))
@@ -746,7 +789,7 @@ func set_instant_text(on: bool) -> void:
 ## Открыть документ в лотке; непрочитанный отмечается прочитанным.
 func select_document(cable_id: String) -> void:
 	inbox_selected = cable_id
-	if cable_id.begins_with("dec_") or cable_id.begins_with("task_") or cable_id == PackageView.ITEM:
+	if cable_id == "" or cable_id.begins_with("dec_") or cable_id.begins_with("task_") or cable_id == PackageView.ITEM:
 		changed.emit()
 		return
 	if not state.read_cables.has(cable_id):
@@ -888,11 +931,13 @@ func start_meeting(target_id: String, dialog_id := "") -> void:
 	meeting_trump = ""
 	tape_selected = -1
 	report_selected = ""
-	view = "dialog"
 	var a := {"type": "start_meeting", "target_id": target_id}
 	if dialog_id != "":
 		a.dialog_id = dialog_id
 	dispatch(a)
+	if last_error == "" and view != "dialog":
+		view = "dialog"
+		changed.emit()
 
 
 func select_trump(clue_id: String) -> void:
@@ -924,7 +969,7 @@ func select_report(clue_id: String) -> void:
 func tape_seek(delta: int) -> void:
 	if tape_selected < 0 or tape_selected >= state.tapes.size():
 		return
-	tape_cursor = clampi(tape_cursor + delta, 0, state.tapes[tape_selected].lines.size() - 1)
+	tape_cursor = clampi(tape_cursor + delta, 0, maxi(0, state.tapes[tape_selected].lines.size() - 1))
 	changed.emit()
 
 

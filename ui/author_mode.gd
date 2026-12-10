@@ -108,21 +108,36 @@ static func revert(src: String) -> void:
 		save_edits()
 
 
+static var _ph_re: RegEx = null
+static var _norm_re: RegEx = null
+
+
 ## Плейсхолдеры {x} исходной строки интерфейса должны остаться в правке.
 static func missing_placeholders(src: String, text: String) -> Array:
-	var re := RegEx.create_from_string("\\{[a-z_]+\\}")
-	return re.search_all(original(src)).map(func(m): return m.get_string()).filter(func(p): return not text.contains(p))
+	if _ph_re == null:
+		_ph_re = RegEx.create_from_string("\\{[a-z0-9_]+\\}")
+	return _ph_re.search_all(original(src)).map(func(m): return m.get_string()).filter(func(p): return not text.contains(p))
 
 
-## Фрагменты-сведения документа должны остаться в тексте дословно — иначе улику не снять.
+## Фрагменты-сведения документа/беседы/донесения должны остаться в тексте дословно — иначе улику не снять.
 static func missing_chunks(src: String, text: String, content: Dictionary) -> Array:
-	if not src.ends_with("|body"):
-		return []
 	var id := src.get_slice("|", 0)
+	var field := src.get_slice("|", 1)
+	var orig := original(src)
 	var out: Array = []
 	for c in content.get("clues", []):
-		if c.source.channel == "document" and c.source.from == id and c.has("chunk") and not text.contains(c.chunk):
-			out.append(c.chunk)
+		if not c.has("chunk"):
+			continue
+		var ch := String(c.chunk)
+		if c.source.channel == "document" and field == "body" and c.source.from == id:
+			if not text.contains(ch):
+				out.append(ch)
+		elif c.source.channel == "meeting" and c.source.from == id:
+			if orig.contains(ch) and not text.contains(ch):
+				out.append(ch)
+		elif c.source.channel == "agent" and field == "report" and c.clue_id == id:
+			if not text.contains(ch):
+				out.append(ch)
 	return out
 
 
@@ -156,8 +171,9 @@ static func describe(src: String) -> String:
 
 ## Нормализация для сравнения: строчные буквы, пробелы схлопнуты.
 static func norm(s: String) -> String:
-	var re := RegEx.create_from_string("\\s+")
-	return re.sub(s.to_lower().replace("\u00a0", " "), " ", true).strip_edges()
+	if _norm_re == null:
+		_norm_re = RegEx.create_from_string("\\s+")
+	return _norm_re.sub(s.to_lower().replace("\u00a0", " "), " ", true).strip_edges()
 
 
 ## Источники, чей текст показан в этом элементе (лучшие — первыми, не больше шести).
@@ -168,10 +184,15 @@ static func find(shown: String) -> Array:
 	var exact: Array = []
 	var near: Array = []
 	for text in T.seen:
+		var srcs: Array = T.seen[text] if typeof(T.seen[text]) == TYPE_ARRAY else [T.seen[text]]
 		if text == n:
-			exact.append(T.seen[text])
+			for s in srcs:
+				if not exact.has(s):
+					exact.append(s)
 		elif n.length() >= 8 and text.length() >= 8 and (text.contains(n) or n.contains(text)):
-			near.append([absi(text.length() - n.length()), T.seen[text]])
+			var diff := absi(text.length() - n.length())
+			for s in srcs:
+				near.append([diff, s])
 	if not exact.is_empty():
 		return exact.slice(0, 6)
 	near.sort_custom(func(a, b): return a[0] < b[0])
@@ -182,14 +203,25 @@ static func find(shown: String) -> Array:
 	return out.slice(0, 6)
 
 
-## Текст элемента интерфейса под курсором (самый маленький с текстом).
+## Текст верхнего видимого элемента интерфейса под курсором (с учётом z-order и clip_contents).
 static func text_at(root: Node, pos: Vector2) -> String:
-	var best := ""
-	var best_area := INF
-	for n in root.find_children("*", "Control", true, false):
-		var c := n as Control
-		if c == null or not c.is_visible_in_tree() or not c.get_global_rect().has_point(pos):
-			continue
+	var res := _pick_text(root, pos)
+	return String(res.text)
+
+
+static func _pick_text(node: Node, pos: Vector2) -> Dictionary:
+	var c := node as Control
+	if c != null:
+		if not c.is_visible_in_tree():
+			return {"text": "", "blocked": false}
+		if c.clip_contents and not c.get_global_rect().has_point(pos):
+			return {"text": "", "blocked": false}
+	var children := node.get_children()
+	for i in range(children.size() - 1, -1, -1):
+		var r := _pick_text(children[i], pos)
+		if r.text != "" or r.blocked:
+			return r
+	if c != null and c.get_global_rect().has_point(pos):
 		var t := ""
 		if c is RichTextLabel:
 			t = (c as RichTextLabel).get_parsed_text()
@@ -197,8 +229,8 @@ static func text_at(root: Node, pos: Vector2) -> String:
 			t = (c as Label).text
 		elif c is Button:
 			t = (c as Button).text
-		var area := c.size.x * c.size.y
-		if t.strip_edges() != "" and area < best_area:
-			best = t
-			best_area = area
-	return best
+		if t.strip_edges() != "":
+			return {"text": t, "blocked": true}
+		if c.mouse_filter == Control.MOUSE_FILTER_STOP:
+			return {"text": "", "blocked": true}
+	return {"text": "", "blocked": false}

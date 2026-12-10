@@ -11,7 +11,14 @@ func _ready() -> void:
 	_render()
 
 
+var _render_gen := 0
+
+
 func _render() -> void:
+	_render_gen += 1
+	var gen := _render_gen
+	if T.track:
+		T.seen.clear()
 	var scrolls := _scroll_positions()
 	for c in get_children():
 		remove_child(c)
@@ -19,30 +26,35 @@ func _render() -> void:
 	if Game.content.is_empty():
 		add_child(Style.label("Контент игры содержит ошибки — запустите tools/validate.sh", Style.form(true), 24, Style.STAMP_RED))
 		return
-	add_child(DeskView.build())
+	if not (Game.menu_open and DeskView.photo_texture() != null):
+		add_child(DeskView.build())
 	if Game.menu_open:
 		add_child(MainMenu.build())
+		if Game.settings.get("author", false):
+			add_child(AuthorView.badge())
 		if not Game.author_edit.is_empty():
 			add_child(AuthorView.editor())
+		if Game.notice != "" and Time.get_ticks_msec() - Game.notice_at < 2400:
+			add_child(_notice())
 		if Game.settings.get("crt", true):
 			add_child(_crt())
 		if not scrolls.is_empty():
-			_restore_scrolls.call_deferred(scrolls)
+			_restore_scrolls.call_deferred(scrolls, gen)
 		return
 	if Game.view != "":
 		add_child(ModuleView.build(Game.view))
 	if Game.analyst_open:
 		add_child(Overlays.analyst())
-	if Game.service_open:
-		add_child(Overlays.service())
 	if Game.close_preview and Game.state.ending == null:
 		add_child(Overlays.close_act())
-	if Game.phase_card > 0 and Game.state.ending == null:
+	if Game.phase_card > 0 and Game.state.ending == null and not Game.service_open:
 		add_child(Overlays.phase_card(Game.phase_card))
-	elif Game.epilogue_page >= 0:
+	elif Game.epilogue_page >= 0 and not Game.service_open:
 		add_child(EpilogueView.build())
 	elif Game.state.ending != null and not Game.service_open and Game.view != "archive":
 		add_child(Overlays.ending())
+	if Game.service_open:
+		add_child(Overlays.service())
 	# Обучение: памятка модуля поверх всего, иначе — записка наставника и подсветка.
 	var overlay_open: bool = Game.close_preview or Game.service_open or Game.analyst_open or Game.phase_card > 0 or Game.epilogue_page >= 0 or Game.state.ending != null
 	if Game.help_open != "":
@@ -52,23 +64,28 @@ func _render() -> void:
 		if not step.is_empty():
 			add_child(TutorialView.note(step))
 			if step.highlight != "":
-				_highlight.call_deferred(step.highlight)
+				_highlight.call_deferred(step.highlight, gen)
 	if Game.settings.get("author", false):
 		add_child(AuthorView.badge())
 	if not Game.author_edit.is_empty():
 		add_child(AuthorView.editor())
-	if Game.notice != "" and Time.get_ticks_msec() - Game.notice_at < 2500:
+	if Game.notice != "" and Time.get_ticks_msec() - Game.notice_at < 2400:
 		add_child(_notice())
 	if Game.settings.get("crt", true):
 		add_child(_crt())
 	# Списки не прыгают наверх после каждого действия: прокрутка восстанавливается, когда
 	# контейнеры разложат содержимое (отложенный вызов идёт после их раскладки).
 	if not scrolls.is_empty():
-		_restore_scrolls.call_deferred(scrolls)
+		_restore_scrolls.call_deferred(scrolls, gen)
 
 
 ## Подсветка после раскладки: рамка поверх найденного узла, если он виден.
-func _highlight(name: String) -> void:
+func _highlight(name: String, gen := -1) -> void:
+	if gen >= 0 and gen != _render_gen:
+		return
+	var overlay_open: bool = Game.menu_open or Game.close_preview or Game.service_open or Game.analyst_open or Game.phase_card > 0 or Game.epilogue_page >= 0 or Game.state.get("ending") != null or Game.help_open != ""
+	if overlay_open:
+		return
 	# Модуль закрывает стол: предмет на столе не виден — подсвечиваем его кнопку на кромке стола,
 	# а если нужный модуль уже открыт — ничего. Узлы под модулем не подсвечиваются.
 	if Game.view != "" and name.begins_with("desk-object-"):
@@ -102,7 +119,9 @@ func _scroll_positions() -> Dictionary:
 	return out
 
 
-func _restore_scrolls(saved: Dictionary) -> void:
+func _restore_scrolls(saved: Dictionary, gen := -1) -> void:
+	if gen >= 0 and gen != _render_gen:
+		return
 	for sc in find_children("*", "ScrollContainer", true, false):
 		var k := _scroll_key(sc)
 		if k != "" and saved.has(k):
@@ -135,16 +154,23 @@ func _scroll_key(n: Node) -> String:
 	return "/".join(parts)
 
 
-## Короткое уведомление вверху по центру; само бледнеет.
+## Короткое уведомление вверху по центру; само бледнеет с учётом прошедшего времени.
 func _notice() -> Control:
+	var elapsed := (Time.get_ticks_msec() - Game.notice_at) / 1000.0
 	var p := Style.panel(Color(0.08, 0.06, 0.04, 0.9), 12, Color(Style.PAPER, 0.5), 1)
 	p.name = "notice"
 	p.add_child(Style.label(Game.notice, Style.form(true), 16, Style.PAPER_LIGHT, false))
 	p.position = Vector2(800 - p.get_combined_minimum_size().x / 2, 10)
+	p.resized.connect(func(): p.position.x = 800 - p.size.x / 2)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tw := p.create_tween()
-	tw.tween_interval(1.6)
-	tw.tween_property(p, "modulate:a", 0.0, 0.8)
+	if elapsed < 1.6:
+		tw.tween_interval(1.6 - elapsed)
+		tw.tween_property(p, "modulate:a", 0.0, 0.8)
+	else:
+		var rem := maxf(0.05, 2.4 - elapsed)
+		p.modulate.a = clampf(rem / 0.8, 0.0, 1.0)
+		tw.tween_property(p, "modulate:a", 0.0, rem)
 	return p
 
 
@@ -166,6 +192,8 @@ func _crt() -> Control:
 
 ## Режим правки текстов: Ctrl+щелчок по любому тексту — раньше, чем щелчок дойдёт до кнопки.
 func _input(event: InputEvent) -> void:
+	if Game.content.is_empty():
+		return
 	# Alt+Enter — полный экран / окно (раньше всего: Enter не должен нажать кнопку под фокусом).
 	if event is InputEventKey and event.pressed and not event.echo and event.alt_pressed \
 			and event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
@@ -180,18 +208,20 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if Game.content.is_empty():
+		return
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key: int = event.keycode
-	# F8 — «застрял здесь»: отметка в журнале плейтеста (для «Пути мысли»).
-	if key == KEY_F8:
-		Game.mark_stuck()
-		get_viewport().set_input_as_handled()
-		return
 	if not Game.author_edit.is_empty():
 		if key == KEY_ESCAPE:
 			Game.author_close()
 			get_viewport().set_input_as_handled()
+		return
+	# F8 — «застрял здесь»: отметка в журнале плейтеста (для «Пути мысли»).
+	if key == KEY_F8:
+		Game.mark_stuck()
+		get_viewport().set_input_as_handled()
 		return
 	if Game.menu_open:
 		# В меню: Esc закрывает открытый пункт; клавиши модулей не действуют.
@@ -200,13 +230,32 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if key == KEY_ESCAPE:
-		if Game.view != "" or Game.close_preview or Game.analyst_open or Game.service_open or Game.epilogue_page >= 0:
+		if Game.help_open != "":
+			Game.close_help()
+		elif Game.service_open:
+			Game.service_open = false
+			Game.changed.emit()
+		elif Game.analyst_open:
+			Game.analyst_open = false
+			Game.changed.emit()
+		elif Game.close_preview:
+			Game.close_preview = false
+			Game.changed.emit()
+		elif Game.phase_card > 0:
+			Game.close_phase_card()
+		elif Game.epilogue_page >= 0:
+			Game.set_epilogue_page(-1)
+		elif Game.board_analysis != "":
+			Game.open_board_analysis("")
+		elif Game.view != "":
 			Game.close()
 		else:
 			Game.open_service()
 		get_viewport().set_input_as_handled()
 		return
-	if Game.service_open or event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
+	var modal_open: bool = Game.service_open or Game.close_preview or Game.analyst_open or Game.phase_card > 0 \
+		or Game.epilogue_page >= 0 or Game.state.get("ending") != null or Game.help_open != "" or Game.board_analysis != ""
+	if modal_open or event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
 		return
 	# Катушка на «Тембр-2М»: ← → — перемотка по строкам, пробел — к следующей оговорке.
 	if Game.view == "dialog" and Game.state.meeting == null and Game.tape_selected >= 0:

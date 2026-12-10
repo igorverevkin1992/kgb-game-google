@@ -2,7 +2,12 @@
   "decision_id": "dec_r_hales",
   "act": 5,
   "trigger": {
-    "week": 50
+    "week": 50,
+    "flag": "contact_tar_hales_robert",
+    "forbid_flags": [
+      "hales_dropped",
+      "hales_frozen"
+    ]
   },
   "sender": {
     "ru": "Для себя"

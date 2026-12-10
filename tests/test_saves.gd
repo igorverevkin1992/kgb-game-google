@@ -30,6 +30,12 @@ func test_broken_saves_explain() -> void:
 	data = JSON.parse_string(Saves.serialize(H.fresh()))
 	data.state.clues.append("clue_deleted_long_ago")
 	has_text(Saves.deserialize(JSON.stringify(data), H.content()).error, "clue_deleted_long_ago")
+	data = JSON.parse_string(Saves.serialize(H.fresh()))
+	data.state.decisions["dec_deleted"] = "opt"
+	has_text(Saves.deserialize(JSON.stringify(data), H.content()).error, "dec_deleted")
+	data = JSON.parse_string(Saves.serialize(H.fresh()))
+	data.state.evidence["ev_deleted"] = {"found": [], "tried": []}
+	has_text(Saves.deserialize(JSON.stringify(data), H.content()).error, "ev_deleted")
 	eq(Saves.deserialize("", H.content()).error, "Слот пуст")
 
 

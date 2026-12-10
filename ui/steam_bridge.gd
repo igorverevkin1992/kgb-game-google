@@ -11,7 +11,8 @@ extends Node
 ## available — расширение загружено; connected — Steam запущен и инициализирован.
 var available := false
 var connected := false
-var status := "absent"   # absent | not_running | connected
+var restarting := false
+var status := "absent"   # absent | not_running | ready
 var overlay_open := false
 var _steam: Object = null
 
@@ -26,6 +27,7 @@ func _ready() -> void:
 	# сам — иначе не будет ни достижений, ни оверлея. Пока App ID нет (0), проверку пропускаем.
 	var app_id := release_app_id()
 	if app_id > 0 and _steam.has_method("restartAppIfNecessary") and bool(_steam.call("restartAppIfNecessary", app_id)):
+		restarting = true
 		get_tree().quit()
 		return
 	var res = null
@@ -42,7 +44,7 @@ func _ready() -> void:
 	if not connected:
 		push_warning("[Steam] не запущен или нет steam_appid.txt: %s" % str(res))
 		return
-	status = "connected"
+	status = "ready"
 	if _steam.has_signal("overlay_toggled"):
 		_steam.connect("overlay_toggled", _on_overlay)
 
@@ -90,7 +92,9 @@ func unlock_many(ids: Array) -> void:
 func open_store(app_id: int) -> void:
 	if app_id <= 0:
 		return
-	if connected and _steam.has_method("activateGameOverlayToStore"):
+	var can_overlay := connected and _steam.has_method("activateGameOverlayToStore") \
+		and (not _steam.has_method("isOverlayEnabled") or bool(_steam.call("isOverlayEnabled")))
+	if can_overlay:
 		_steam.call("activateGameOverlayToStore", app_id, 0)
 	else:
 		OS.shell_open("https://store.steampowered.com/app/%d/" % app_id)

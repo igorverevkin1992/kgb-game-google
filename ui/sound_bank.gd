@@ -59,15 +59,23 @@ func play(name: String, pitch := 1.0) -> void:
 			p.play()
 			return
 	_players[0].stream = s
+	_players[0].pitch_scale = pitch
 	_players[0].play()
 
 
 ## Фон комнаты — только записанный (assets/sfx/room.ogg|wav): синтезированный «коричневый шум»
 ## звучал как постоянное шипение, поэтому без файла фона нет.
 func start_ambient() -> void:
-	if _ambient.playing or _file("room") == null:
+	if _ambient.playing:
 		return
-	_ambient.stream = stream("room")
+	var s: AudioStream = _cache.get("room", null)
+	if s == null:
+		s = _file("room")
+		if s == null:
+			return
+		_enable_loop(s)
+		_cache["room"] = s
+	_ambient.stream = s
 	_ambient.play()
 
 
@@ -78,6 +86,13 @@ func set_tunnel(on: bool) -> void:
 		_tunnel.play()
 	elif not on and _tunnel.playing:
 		_tunnel.stop()
+
+
+static func _enable_loop(s: AudioStream) -> void:
+	if s is AudioStreamOggVorbis:
+		s.loop = true
+	elif s is AudioStreamWAV:
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 
 
 ## Записанный звук из assets/sfx или null.
@@ -95,8 +110,8 @@ func stream(name: String) -> AudioStream:
 		return _cache[name]
 	var s: AudioStream = _file(name)
 	# Фон и гул — петли, даже если в настройках импорта петля не отмечена.
-	if s is AudioStreamOggVorbis and name in ["room", "tunnel"]:
-		s.loop = true
+	if s != null and name in ["room", "tunnel"]:
+		_enable_loop(s)
 	if s == null:
 		s = synth(name)
 	_cache[name] = s
@@ -135,7 +150,7 @@ static func synth(name: String) -> AudioStreamWAV:
 		"room":
 			out = _room(rng, 6.0)
 		"tunnel":
-			out = _hum(rng, 4.0, 31.0, 0.18)
+			out = _hum(rng, 4.0, 31.0, 0.18, true)
 		_:
 			out = _clicks(rng, [0.0], 0.05, 2000.0, 0.3)
 	return _wav(out, name == "room" or name == "tunnel")
@@ -184,14 +199,14 @@ static func _thump(rng: RandomNumberGenerator, length: float) -> PackedFloat32Ar
 	return out
 
 
-## Гул мотора магнитофона.
-static func _hum(rng: RandomNumberGenerator, length: float, freq: float, amp: float) -> PackedFloat32Array:
+## Гул мотора магнитофона (или бесшовная петля гула под зданием).
+static func _hum(_rng: RandomNumberGenerator, length: float, freq: float, amp: float, seamless := false) -> PackedFloat32Array:
 	var n := int(length * RATE)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	for i in n:
 		var t := float(i) / RATE
-		var env := minf(1.0, t * 8.0) * minf(1.0, (length - t) * 8.0)
+		var env := 1.0 if seamless else minf(1.0, t * 8.0) * minf(1.0, (length - t) * 8.0)
 		out[i] = amp * env * (sin(TAU * freq * t) * 0.65 + sin(TAU * freq * 2.0 * t) * 0.3)
 	return out
 

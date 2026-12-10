@@ -34,7 +34,9 @@ static func build() -> Control:
 		msg.add_child(Style.label(Game.last_error, Style.mono(), 14, Style.PAPER_LIGHT))
 		root.add_child(msg)
 	if Game.board_analysis != "" and s.targets.has(Game.board_analysis):
-		root.add_child(_analysis_panel(Game.board_analysis))
+		var ats: Dictionary = s.targets[Game.board_analysis]
+		if not ats.recruited and not ats.lost and not Campaign.analysis_state(s, Game.board_analysis).approved:
+			root.add_child(_analysis_panel(Game.board_analysis))
 	return root
 
 
@@ -299,9 +301,15 @@ static func _analysis_panel(target_id: String) -> Control:
 	root.add_child(dim)
 	var p := Style.panel(Style.PAPER, 28)
 	p.name = "analysis-panel"
-	p.position = Vector2(300, 40)
-	p.custom_minimum_size = Vector2(936, 0)
+	p.position = Vector2(300, 32)
+	p.size = Vector2(936, 692)
+	var sc := ScrollContainer.new()
+	sc.set_meta("scroll_key", "analysis-" + target_id)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.custom_minimum_size = Vector2(880, 636)
 	var v := Style.vbox(10)
+	v.custom_minimum_size.x = 864
 	var head := Style.hbox(10)
 	head.add_child(Style.label(T.t("board.analysisTitle", {"name": T.loc(t.name)}).to_upper(), Style.form(true), 24, Style.INK))
 	v.add_child(head)
@@ -367,7 +375,8 @@ static func _analysis_panel(target_id: String) -> Control:
 		if an.hint_level >= 3:
 			hv.add_child(Style.para("3. " + T.t("board.hintAnswer", {"axis": T.t("mice.axis." + t.analysis.leading_axis)}), 880, Style.mono(), 13, Style.INK))
 		v.add_child(hv)
-	p.add_child(v)
+	sc.add_child(v)
+	p.add_child(sc)
 	root.add_child(p)
 	return root
 
