@@ -26,7 +26,7 @@ func scene_ledger_and_rules() -> void:
 	await start(_evening())
 	await key(KEY_4)
 	ok(exists("module-panel-finance"), "журнал открыт")
-	has_text("fund-balance", Fmt.usd(39000))
+	has_text("fund-balance", Fmt.usd(29000))
 	has_text("ledger-rows", "Оперативные расходы")
 	has_text("rules", "форма 4789")
 	has_text("rules", "27 октября 1986 г.")

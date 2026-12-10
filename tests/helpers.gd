@@ -240,3 +240,15 @@ static func auto_decide(s: Dictionary) -> Dictionary:
 			if r.error == "":
 				s = r.state
 	return s
+
+
+## Прогон автоигрока с кэшем: тесты баланса, фонда, сложности и охвата читают одни и те же
+## прохождения (состояние не менять — оно общее).
+static var _autoplay_cache := {}
+
+
+static func autoplay(strategy: String, level := "") -> Dictionary:
+	var key := "%s/%s" % [strategy, level]
+	if not _autoplay_cache.has(key):
+		_autoplay_cache[key] = Autoplay.run(content(), strategy, level)
+	return _autoplay_cache[key]

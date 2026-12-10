@@ -46,3 +46,23 @@ func scene_stuck_marker() -> void:
 	await shot("service-settings-playtest")
 	await press("service-tab-saves")
 	await key(KEY_ESCAPE)
+
+
+## «Входящие» к концу игры: старые документы — порциями, кнопка «Показать ещё» добавляет следующую.
+func scene_inbox_paging() -> void:
+	Game.reset_for_test(H.act4_state())
+	await frames(3)
+	Game.open("inbox")
+	await frames(3)
+	var total: int = Game.state.delivered_cables.filter(func(id): return Campaign.cable_by_id(Game.content, id).get("kind", "") != "directive").size()
+	ok(total > InboxView.PAGE, "документов больше порции (%d)" % total)
+	eq(_items(), InboxView.PAGE, "первая порция")
+	ok(exists("inbox-more"), "кнопка «Показать ещё»")
+	await press("inbox-more")
+	eq(_items(), mini(total, 2 * InboxView.PAGE), "вторая порция")
+	await press("inbox-folder-press")
+	ok(_items() <= InboxView.PAGE, "другой ящик — снова с первой порции")
+
+
+func _items() -> int:
+	return node("inbox-list").get_children().filter(func(n): return String(n.name).begins_with("inbox-item-")).size()

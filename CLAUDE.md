@@ -31,7 +31,11 @@ tools/ui-test.sh [фильтр]    # сценарии интерфейса по�
 tools/export.sh windows|web|all   # build/windows/GodShpionov.exe (+ Steam), build/web/
 tools/export.sh release      # релиз: build/release, build/release-demo (без автора, журнала и steam_appid.txt)
 tools/telemetry-report.sh [папка] # сводка журналов плейтеста (session-*.jsonl)
-tools/balance.sh             # балансный прогон: автоигрок проходит кампанию тремя стратегиями
+tools/balance.sh             # балансный прогон: автоигрок проходит кампанию всеми стратегиями
+tools/coverage.sh            # охват контента: что автоигрок не встретил ни в одной стратегии
+tools/fuzz.sh [шагов] [зерно] # фаззер движка: случайные действия, инварианты, загрузка сохранения
+tools/perf.sh                # замер перестройки экрана и сохранения в поздней кампании
+tools/balance-variants.sh    # сравнение вариантов баланса (поправки в памяти, контент не меняется)
 tools/store-shots.sh         # скриншоты для магазинов 1920×1080 → build/store/screenshots/
 tools/store-art.sh [имя]     # заглушки капсул Steam и обложек VK Play → build/store/art/
 tools/trailer.sh             # черновой трейлер (Movie Maker + ffmpeg) → build/store/trailer.mp4
@@ -92,6 +96,9 @@ tools/trailer.sh             # черновой трейлер (Movie Maker + ff
   - `steam_bridge.gd` — Steam через GodotSteam (`Game.steam`): Windows-сборка — на шаблоне Godot
     со встроенным Steam (`tools/get-godotsteam.sh`, зеркало в релизе репозитория, workflow «Godot
     tools»); без Steam — тихая заглушка. Достижения — `content/achievements/`, `engine/achievements.gd`;
+    сверка по журналу кампании при запуске и загрузке — `Achievements.from_log`, `Game.sync_achievements`;
+    релизная сборка, запущенная не из Steam, перезапускается через него (`SteamBridge.release_app_id`:
+    `steam/full_app_id`, `steam/demo_app_id` в `project.godot`; 0 — проверки нет);
   - `telemetry.gd` — журнал плейтеста (`Game.telemetry`, user://telemetry/session-*.jsonl, только
     локально; F8 — «застрял здесь»), сводка — `engine/telemetry_summary.gd`;
   - `sound_bank.gd` — звук стола (`Game.sound`, `Game.sfx(имя)`): шины SFX и Ambient, процедурные
@@ -123,7 +130,7 @@ tools/trailer.sh             # черновой трейлер (Movie Maker + ff
   `start(actions)` собирает состояние движком, `press`, `click`, `key`, `has_text`, `shot`).
   `Game.reset_for_test` включает «Мгновенный вывод текста» (лента шифроузла без анимации). После действия экран перестроен — узлы, найденные до него, уже удалены: ищи заново по имени.
 - Сборки: `export_presets.cfg` — Windows (`.exe` со встроенным pck), Windows Demo (признак `demo`,
-  `Game.demo_build`) и Web (без потоков, для Pages). Демоверсия: флаг `mode_demo` (`Campaign.DEMO_FLAG`)
+  `Game.demo_build`) и Web (без потоков, для Pages; это демоверсия с признаком `release`). Демоверсия: флаг `mode_demo` (`Campaign.DEMO_FLAG`)
   при новой игре, после фазы `campaign.demo.last_act` — итог `demo_complete`; в полной игре
   `Campaign.continue_full` продолжает сохранение. App ID полной игры — `steam/full_app_id` в
   `project.godot`. Материалы для магазинов и Next Fest — `docs/store/`, workflow «Store».
@@ -203,7 +210,23 @@ tools/trailer.sh             # черновой трейлер (Movie Maker + ff
   pyrrhic_victory, shadow_exchange, double_bottom; пороги `balance.endings`), `checklist()` для
   итогового экрана; `ending:campaign_complete` в архиве — любая из четырёх. Эпилог концовки —
   листы `arc_end_<концовка>`. Балансный прогон — `engine/autoplay.gd` (стратегии careful, rush,
-  hasty), `tools/balance.sh`, тест `tests/test_balance.gd`.
+  hasty и «средние» с одной ошибкой — `SLIPS`: trusting → «Двойное дно», unprepared → «Обмен
+  тенями», busy → «Пиррова победа», spendthrift и impatient → арест «крота»), `tools/balance.sh`, тест
+  `tests/test_balance.gd`; понедельная траектория шкал и Доверие по причинам — `tools/balance_trace.gd`.
+  Сложность поднята (декабрь 2026): ошибочное заключение и подсказка-ответ стоят Доверия
+  (`balance.analysis`), стартовый фонд 30 000 долларов. Поздняя кампания (декабрь 2026, сравнение
+  `tools/balance-variants.sh`, вариант «Б+Г»): тихая неделя −2 наружки, объективный доклад 0 Доверия, доклад с
+  приписками +4, задача фазы −15 давления; льготные недели фазы `grace_extra_weeks` (четвёртая +11, пятая +5) —
+  давление «нет результата» (`Campaign.goal_pressure`, строка в предпросмотре доклада) не копится, пока задача
+  по сюжету недостижима. «Резидент»: объективный доклад +1 (старт Доверия 35 — иначе честному игроку не набрать
+  50 на запрос денег во второй фазе), тихая неделя −1.
+  Уровни сложности — `engine/difficulty.gd`: «Новобранец» (recruit), «Оперативник» (operative —
+  базовый баланс), «Резидент» (resident); поправки к числам — `balance.difficulty.levels`
+  (правило валидатора `_difficulty`), уровень — `state.difficulty` (выбор при новой игре,
+  `Game.new_difficulty`, `Overlays.difficulty_picker`). `Campaign.dispatch` и `Game.content`
+  (свойство с геттером) отдают контент с балансом уровня — `Difficulty.of(content, state)`;
+  `Campaign.new_campaign(content, level)`, `Autoplay.run(content, strategy, level)`. Порядок ответов полиграфа и объяснений — постоянный перемешанный
+  (`Polygraph.choices`, `Polygraph.rationalizations`): лучший ответ не угадывается по месту.
 - Объём (шаг 16): `engine/word_count.gd` (слова по разделам контента и `ru.json`, текст веток
   решений); правила `_volume` (потолок `balance.text_budget`) и `_diamonds` (ветки сходятся:
   `ContentSim` с `choices`).
@@ -233,6 +256,12 @@ tools/trailer.sh             # черновой трейлер (Movie Maker + ff
 - Сохранения: `FileStorage.write` — через временный файл, прежний — копия `<слот>.bak`; `load_slot`
   берёт копию, если основной файл повреждён (`restored`); `Game.save_notice` — строка в меню, «Продолжить»
   при повреждённом автосохранении не начинает новую игру. Срок ответа на письмо — от недели прихода.
+- Аудит, декабрь 2026 (второй): ряды кнопок, которые при крупном тексте не помещаются, — `Style.flow`
+  (перенос); подсказка дня у календаря уходит во всплывающую подсказку, если колонка не помещается на
+  стене (`Calendar._column_height`); тест `tests/ui/scenes_scale.gd` проверяет 100–130 %. «Входящие» —
+  порциями по `InboxView.PAGE` (`Game.inbox_limit`, кнопка `inbox-more`). До Закона 1986 года банк
+  проверяет дробление с одобрения законопроекта Сенатом (`balance.finance.structuring_watch_date`,
+  `structuring_watch_treasury`, `Finance.watch_in_force`). Неизвестный модуль `Game.open` не открывает.
 - Читаемость и окно (аудит, декабрь 2026): `Style.MIN_SIZE` (14) — нижний предел шрифта в `Style.fs()`,
   `Style.readable(c)` (`MIN_ALPHA` 0,62) — нижний предел непрозрачности текста в `Style.label`; полный
   экран по умолчанию, в окне — `Game._fit_window` (1600×900 вписывается в экран). Даты сохранений — местное
@@ -240,6 +269,33 @@ tools/trailer.sh             # черновой трейлер (Movie Maker + ff
   `InboxView.quiet`). Релизная сборка — признак `release` (`Game.release_build`, `tools/export.sh release`):
   без режима правки текстов и журнала плейтеста. Иконка — `tools/icon-build.py` → `assets/icon/`
   (`icon.png` для проекта, `icon.ico` в .exe через `modify_resources`). Потолок объёма — 65 000 слов.
+- Аудит, декабрь 2026 (третий): оверлеи (`Overlays._overlay`) прокручиваются целиком (`<имя>-scroll`,
+  лист по центру, пока помещается); полосы прокрутки заметны — тема `Style.scroll_theme` на `main.gd`.
+  Изменения со знаком — `Fmt.signed` (типографский минус `Fmt.MINUS`, не дефис). Ранние концовки
+  объясняют себя — `Endings.cause` (шкала, предел, прирост за 4 недели или сорванный срок), строка
+  `ending-cause`. Сейф: при фото — две колонки (снимок `PHOTO_W` слева, детали справа). Стенограмма
+  встречи растягивается на свободное место. Подписи карты не выходят за рамку (`MapCanvas._text`).
+  Ячейка доски — сила мотива словом (`BoardView.strength`), число — в подсказке; штамп документа —
+  «К разбору», пока не сняты сведения. Полный `tools/ui-test.sh` очищает `build/screens/`.
+- Аудит, декабрь 2026 (четвёртый): валютные средства не уходят в минус — `Campaign.free_fund` (фонд минус
+  расходы подготовленных выходов) и `Campaign.cost_error` в `plan_op`, `Finance.plan`, `decide`,
+  `Paperwork.resolve_error`, `CentreTasks.answer_error` (`fund_cost`), `Meeting.conversation_error`
+  (`fund_cost`); кнопки без денег неактивны с причиной, в транше — остаток (`tranche-leftover`).
+  Разговор или встреча на связи, исчерпавшие темы без контакта, — неудача (`Meeting.talked_out`).
+  Поля действий нормализуются в начале `dispatch` (`STRING_FIELDS`, `SHAPED_FIELDS`), тест `test_actions`.
+  Пропущенный ключ `ru.json` — `T.missing`, UI-сценарий проваливается. Сборки VK Play — с признаком
+  `release`, без ID эмуляции пропускаются; отладочные ключи запуска в релизе не действуют.
+  Автоигрок: «нетерпеливый» (`impatient` — все аресты в одну ночь), исследователи `explore_N`
+  (`EXPLORERS`, ошибки по зерну `EXPLORER_SLIPS`, выбирают ещё не открытые ветки — `explored`),
+  обещанное агенту платит до выходов; охват — `engine/coverage.gd`, тест `test_coverage` (пределы по
+  видам), прогоны стратегий в тестах — из кэша `H.autoplay`. Фаззер — `tools/fuzz.gd`.
+  Скорость: указатели с кэшем по самому списку (`is_same` + размер) — `Campaign.cable_by_id`,
+  `Paperwork._clue_sources`, `Archive._event_types`; «Входящие» — один проход по документам и уликам
+  (`InboxView.untaken_by_cable`), порция `PAGE` 25. Суммы в текстах контента — неразрывный пробел при
+  выводе (`T.nbsp` в `T.loc`). Метка кампании `state.campaign_id` (новая игра) — чекпоинты и слоты
+  прежней игры помечены «из прошлой кампании». «Об игре» — абзац об уровнях сложности.
+- Стиль бесед: ответ (`reply`) не начинается с повтора слов героя с многоточием — предупреждение
+  валидатора `echo` (`ContentRules._echo`); встречный вопрос допустим.
 - Сюжетные линии: документы по условию `cable.requires_flags` (приходят утром после флага);
   разговоры не с кандидатами `kind: "conversation"` (`person`, `requires {act, week, flags}`,
   `start_rapport`, итоги с `flag_set`, рисками, Доверием), список — на магнитофоне;

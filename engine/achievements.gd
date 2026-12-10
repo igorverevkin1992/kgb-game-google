@@ -10,7 +10,7 @@ const EVENTS := ["target_unlocked", "target_recruited", "target_lost", "op_resol
 	"decision_made", "contact_established", "operative_report",
 	"package_received", "package_checked", "package_accepted", "package_rejected",
 	"list_arrested", "list_game", "list_cascade", "list_fake_revealed", "list_window_closed", "quota_contested",
-	"polygraph_scheduled", "polygraph_result", "polygraph_rehearsed"]
+	"polygraph_scheduled", "polygraph_result", "polygraph_rehearsed", "flag_set"]
 
 
 static func unlocked_by(content: Dictionary, events: Array) -> Array:
@@ -30,3 +30,10 @@ static func _matches(e: Dictionary, m: Dictionary) -> bool:
 		if not e.has(k) or str(e[k]) != str(m[k]):
 			return false
 	return true
+
+
+## Все достижения, заработанные в этой кампании, — по журналу событий состояния (state.log).
+## Нужны при запуске и загрузке: если Steam был не запущен или игрок вернулся к старому
+## сохранению, пропущенные достижения открываются заново (повторное открытие безопасно).
+static func from_log(content: Dictionary, s: Dictionary) -> Array:
+	return unlocked_by(content, s.get("log", []).map(func(x): return x.get("event", {})))

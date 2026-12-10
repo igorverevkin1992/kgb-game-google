@@ -4,8 +4,8 @@
 #   правки текстов, журнала плейтеста и F8; steam_appid.txt не кладётся: App ID даёт сам Steam).
 #   windows → build/windows/GodShpionov.exe, demo → build/windows-demo/GodShpionovDemo.exe
 #   (признак demo: кампания заканчивается после фазы campaign.demo.last_act), web → build/web/,
-#   vkplay → build/vkplay/ и build/vkplay-demo/ (признак vkplay: «Эмуляция Steam» VK Play — в
-#   steam_appid.txt ID эмуляции из project.godot, vkplay/emulation_id; ссылки — на страницу VK Play).
+#   vkplay → build/vkplay/ и build/vkplay-demo/ (признаки vkplay и release: «Эмуляция Steam» VK Play —
+#   в steam_appid.txt ID эмуляции из project.godot, vkplay/emulation_id; без него сборка пропускается).
 # Windows-сборки — на шаблоне GodotSteam (Godot со встроенным Steam, tools/get-godotsteam.sh), если
 # он доступен; рядом кладутся steam_api64.dll и steam_appid.txt. Без шаблона — сборка без Steam.
 set -uo pipefail
@@ -65,12 +65,21 @@ if [ "$what" = release ]; then
 fi
 if [ "$what" = vkplay ] || [ "$what" = all ]; then
   vk_id=$(sed -n 's/^emulation_id=\([0-9]*\).*/\1/p' project.godot | head -1)
-  [ -z "$vk_id" ] || [ "$vk_id" = 0 ] && { echo "⚠ VK Play: ID эмуляции Steam не задан (project.godot, vkplay/emulation_id) — кладу 480"; vk_id=480; }
-  use_steam_template
-  build_windows "Windows VK Play" build/vkplay GodShpionov.exe "$vk_id"
-  build_windows "Windows VK Play Demo" build/vkplay-demo GodShpionovDemo.exe "$vk_id"
-  [ -f "$preset.bak" ] && mv -f "$preset.bak" "$preset"
-  trap - EXIT
+  if [ -z "$vk_id" ] || [ "$vk_id" = 0 ]; then
+    # Без своего ID эмуляции сборка для VK Play бесполезна: в магазин её не загрузить.
+    echo "⚠ VK Play: ID эмуляции Steam не задан (project.godot, [vkplay] emulation_id) — сборка VK Play пропущена"
+    [ "$what" = vkplay ] && code=1
+  else
+    use_steam_template
+    [ -f "$preset.bak" ] || cp "$preset" "$preset.bak"
+    trap 'mv -f export_presets.cfg.bak export_presets.cfg' EXIT
+    # Сборки VK Play — магазинные: признак release (без режима правки текстов и журнала плейтеста).
+    sed -i 's/^custom_features="vkplay"$/custom_features="vkplay,release"/; s/^custom_features="demo,vkplay"$/custom_features="demo,vkplay,release"/' "$preset"
+    build_windows "Windows VK Play" build/vkplay GodShpionov.exe "$vk_id"
+    build_windows "Windows VK Play Demo" build/vkplay-demo GodShpionovDemo.exe "$vk_id"
+    mv -f "$preset.bak" "$preset"
+    trap - EXIT
+  fi
 fi
 if [ "$what" = web ] || [ "$what" = all ]; then
   mkdir -p build/web

@@ -12,13 +12,22 @@ static func _overlay(name: String, close_on_click := true) -> Array:
 	dim.color = Color(0.04, 0.03, 0.02, 0.74)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	if close_on_click:
-		dim.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: Game.close())
 	root.add_child(dim)
+	# Длинный лист (настройки при крупном тексте) не помещается в 900 точек: оверлей прокручивается
+	# целиком, лист стоит по центру экрана, пока помещается. Щелчок мимо листа закрывает оверлей.
+	var sc := ScrollContainer.new()
+	sc.name = name + "-scroll"
+	sc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.set_meta("scroll_key", name + "-scroll")
+	if close_on_click:
+		sc.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: Game.close())
+	root.add_child(sc)
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.custom_minimum_size = Vector2(1600, 900)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(center)
+	sc.add_child(center)
 	var sb := Style.box(Style.PAPER, Color(0, 0, 0, 0), 0, 0, 44)
 	sb.content_margin_left = 52
 	sb.content_margin_right = 52
@@ -27,7 +36,12 @@ static func _overlay(name: String, close_on_click := true) -> Array:
 	var panel := PanelContainer.new()
 	panel.name = name
 	panel.add_theme_stylebox_override("panel", sb)
-	center.add_child(panel)
+	var pad := MarginContainer.new()
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_theme_constant_override("margin_top", 24)
+	pad.add_theme_constant_override("margin_bottom", 24)
+	pad.add_child(panel)
+	center.add_child(pad)
 	var v := Style.vbox(10)
 	v.custom_minimum_size.x = PANEL_W - 104
 	panel.add_child(v)
@@ -48,6 +62,32 @@ static func _h3(text: String) -> Label:
 	return Style.label(text.to_upper(), Style.form(true), 17, Style.INK)
 
 
+## Выбор уровня сложности для новой игры: три кнопки и описание выбранного уровня с числами.
+static func difficulty_picker(width: float) -> VBoxContainer:
+	var v := Style.vbox(6)
+	v.name = "difficulty-picker"
+	v.add_child(_h3(T.t("difficulty.title")))
+	var row := Style.flow(8)
+	for level in Difficulty.LEVELS:
+		var on: bool = Game.new_difficulty == level
+		var b := Style.button(T.t("difficulty.%s.name" % level), "difficulty-" + level, Style.PAPER if on else Style.INK,
+			Style.INK if on else Color(0, 0, 0, 0), Style.INK, 15)
+		b.pressed.connect(Game.set_new_difficulty.bind(level))
+		row.add_child(b)
+	v.add_child(row)
+	var level := Game.new_difficulty
+	var b: Dictionary = Difficulty.for_level(Game.content, level).balance
+	var an: Dictionary = b.get("analysis", {})
+	var nums := {"trust": int(b.start.centre_trust), "quiet": -int(b.sog_heat.quiet_week), "rejected": -int(an.get("rejected_trust", 0)),
+		"mole": int(b.endings.triumph_mole_hunt_below), "control": int(b.endings.control_below)}
+	var text := T.t("difficulty.%s.text" % level) + " " + T.t("difficulty.numbers" if nums.rejected > 0 else "difficulty.numbersFree", nums)
+	var d := Style.para(text, width, Style.mono(), 13, Color(Style.INK, 0.8))
+	d.name = "difficulty-text"
+	v.add_child(d)
+	v.add_child(Style.para(T.t("difficulty.fixed"), width, Style.mono(), 13, Color(Style.INK, 0.65)))
+	return v
+
+
 # ——— Сводка аналитика ———
 
 static func analyst() -> Control:
@@ -60,6 +100,9 @@ static func analyst() -> Control:
 	v.add_child(_bar("centre-trust", T.t("analyst.trust"), s.centre_trust, "trust", ""))
 	v.add_child(_bar("family", T.t("analyst.family"), int(s.get("family", 60)), "trust", ""))
 	v.add_child(Style.label(T.t("analyst.fund", {"usd": Fmt.usd(s.fund_usd)}), Style.mono(), 14, Style.INK))
+	var lv := Style.label(T.t("analyst.difficulty", {"level": T.t("difficulty.%s.name" % Difficulty.level_of(s))}), Style.mono(), 14, Style.INK)
+	lv.name = "analyst-difficulty"
+	v.add_child(lv)
 	v.add_child(_h3(T.t("analyst.journal")))
 	var journal := Style.vbox(3)
 	journal.name = "journal"
@@ -201,6 +244,13 @@ static var _ironman_choice := false
 static var _load_error := ""
 
 
+## Служебная папка открывается заново: без прежней ошибки загрузки и начатого подтверждения.
+static func reset_service() -> void:
+	_confirm_new = false
+	_ironman_choice = false
+	_load_error = ""
+
+
 static func service() -> Control:
 	var o := _overlay("service-folder")
 	var v: VBoxContainer = o[1]
@@ -237,6 +287,9 @@ static func service() -> Control:
 static func _slot_label(info: Dictionary) -> String:
 	var at: String = Fmt.saved_at(String(info.saved_at))
 	var line := "%s · %s · %s — %s" % [Fmt.op_phase(info.act), T.t("calendar.week", {"week": info.week}), T.t("phase." + info.phase), at]
+	line += " · " + T.t("difficulty.%s.name" % info.get("difficulty", Difficulty.DEFAULT))
+	if String(info.get("campaign_id", "")) != String(Game.state.get("campaign_id", "")):
+		line += " · " + T.t("saves.otherCampaign")
 	if int(info.get("play_seconds", 0)) > 0:
 		line += " · " + T.t("service.playTime", {"time": Fmt.duration(int(info.play_seconds))})
 	return line
@@ -306,9 +359,11 @@ static func _saves_tab(v: VBoxContainer) -> void:
 		var nb := Style.paper_button(T.t("saves.new"), "new-campaign")
 		nb.pressed.connect(func():
 			_confirm_new = true
+			Game.new_difficulty = Difficulty.level_of(Game.state)
 			Game.changed.emit())
 		box.add_child(nb)
 	else:
+		box.add_child(difficulty_picker(PANEL_W - 104))
 		var cb := CheckBox.new()
 		cb.name = "ironman-toggle"
 		cb.text = T.t("saves.ironman")
@@ -504,6 +559,17 @@ static func ending() -> Control:
 	o[2].set_meta("ending", e)
 	_title(v, T.t("ending.%s.title" % e), T.t("ending.demo_stamp" if e == Campaign.DEMO_END else "ending.stamp"))
 	v.add_child(Style.para(T.t("ending.%s.text" % e, {"week": Game.state.week}), PANEL_W - 104, Style.mono(), 16, Style.INK))
+	# Ранний провал: какая шкала дошла до предела (или какой срок сорван) — без скрытых чисел.
+	var why := Endings.cause(Game.state, Game.content)
+	if not why.is_empty():
+		var wl: Label
+		if why.kind == "risk":
+			wl = Style.para(T.t("ending.cause.risk", {"risk": T.t("risk." + why.risk), "value": why.value, "limit": why.limit,
+				"recent": why.recent, "weeks": why.weeks}), PANEL_W - 104, Style.mono(), 14, Style.STAMP_RED)
+		else:
+			wl = Style.para(T.t("ending.cause.overdue", {"deadline": why.deadline, "after": why.after}), PANEL_W - 104, Style.mono(), 14, Style.STAMP_RED)
+		wl.name = "ending-cause"
+		v.add_child(wl)
 	if Game.play_seconds() > 0:
 		var pt := Style.label(T.t("ending.playTime", {"time": Fmt.duration(Game.play_seconds())}), Style.mono(), 14, Style.INK)
 		pt.name = "ending-play-time"
@@ -512,7 +578,7 @@ static func ending() -> Control:
 	if Endings.is_final(e):
 		var st: Dictionary = Game.state
 		var poly = st.get("polygraph")
-		var stats := Style.para(T.t("ending.stats", {"realized": ArrestWindow.realized(st, Game.content), "sog": st.risks.sog_heat,
+		var stats := Style.para(T.t("ending.stats", {"realized": ArrestWindow.realized(st, Game.content), "total": Game.content.get("list", []).size(), "sog": st.risks.sog_heat,
 			"mole": st.risks.mole_hunt, "tr": st.risks.treasury, "mp": st.risks.moscow_pressure,
 			"poly": T.t("ending.poly." + (poly.result if poly != null and poly.result != "" else "none"))}), PANEL_W - 104, Style.mono(), 14, Style.INK)
 		stats.name = "ending-stats"

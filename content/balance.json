@@ -1,7 +1,7 @@
 {
   "start": {
-    "fund_usd": 40000,
-    "centre_trust": 50,
+    "fund_usd": 30000,
+    "centre_trust": 40,
     "risks": {
       "sog_heat": 10,
       "mole_hunt": 0,
@@ -22,28 +22,28 @@
     "missed_tail_default": 20,
     "outside_25_mile_zone": 10,
     "site_reuse_per_use": 5,
-    "quiet_week": -4,
+    "quiet_week": -2,
     "failed_recruitment": 15
   },
   "moscow_pressure": {
     "grace_weeks": 3,
     "per_week_without_goal": 4,
     "per_week_overdue": 12,
-    "act_goal_reached": -25,
+    "act_goal_reached": -15,
     "report_truth_with_failures": 8,
     "report_embellished": -5,
     "lie_uncovered": 20
   },
   "centre_trust": {
-    "report_truth": 2,
+    "report_truth": 0,
     "report_truth_with_failures": -5,
-    "report_embellished": 6,
+    "report_embellished": 4,
     "report_silence": 0,
     "lie_uncovered": -25
   },
   "lies": {
     "check_every_weeks": 4,
-    "uncover_chance_embellished": 0.35,
+    "uncover_chance_embellished": 0.45,
     "uncover_chance_silence": 0.2
   },
   "treasury": {
@@ -63,7 +63,7 @@
   "meeting": {
     "anxiety_cooldown": 20,
     "coercion_threshold": 2,
-    "exit_tail_base": 10,
+    "exit_tail_base": 12,
     "exit_tail_per_heat": 0.4,
     "exit_tail_mole_hunt": 15
   },
@@ -72,6 +72,8 @@
     "ctr_treasury": 25,
     "structuring_treasury": 20,
     "mlca_date": "1986-10-27",
+    "structuring_watch_date": "1986-06-30",
+    "structuring_watch_treasury": 10,
     "op_expense_usd": 500,
     "max_parts": 3,
     "lifestyle_factor": 0.5,
@@ -92,17 +94,17 @@
   },
   "list": {
     "howard_mole_hunt": 1,
-    "natural_mole_hunt": 2,
-    "plain_mole_hunt": 6,
+    "natural_mole_hunt": 3,
+    "plain_mole_hunt": 8,
     "cascade_after": 2,
     "cascade_mole_hunt": 25,
-    "game_mole_hunt": -3,
+    "game_mole_hunt": -2,
     "game_pressure": 3,
     "game_critical_pressure": 8,
     "natural_prep_weeks": 1,
     "quota_failed_pressure": 15,
     "quota_failed_trust": -5,
-    "quota_met_trust": 5,
+    "quota_met_trust": 3,
     "quota_met_pressure": -8,
     "contest_trust_cost": 8,
     "contest_min_trust": 35,
@@ -115,10 +117,52 @@
     "restrain_lifestyle": -20,
     "restrain_loyalty": -6
   },
+  "difficulty": {
+    "levels": {
+      "recruit": {
+        "start": { "centre_trust": 50 },
+        "sog_heat": { "quiet_week": -4 },
+        "moscow_pressure": { "act_goal_reached": -25 },
+        "centre_trust": { "report_truth": 2 },
+        "lies": { "uncover_chance_embellished": 0.35 },
+        "meeting": { "exit_tail_base": 10 },
+        "finance": { "op_expense_usd": 300 },
+        "list": { "plain_mole_hunt": 6, "natural_mole_hunt": 2, "game_mole_hunt": -3, "quota_met_trust": 5 },
+        "analysis": { "rejected_trust": 0, "rejected_pressure": 0, "answer_hint_trust": 0 },
+        "tasks": { "done_trust": 3, "wrong_trust": 1, "wrong_pressure": 3, "overdue_trust": 3, "overdue_pressure": 5 },
+        "endings": { "triumph_mole_hunt_below": 65, "control_below": 75 }
+      },
+      "operative": {},
+      "resident": {
+        "start": { "centre_trust": 35, "risks": { "sog_heat": 15 } },
+        "sog_heat": { "quiet_week": -1, "missed_tail_default": 25 },
+        "centre_trust": { "report_truth": 1, "report_truth_with_failures": -6 },
+        "lies": { "uncover_chance_embellished": 0.55, "uncover_chance_silence": 0.3 },
+        "meeting": { "exit_tail_base": 15, "exit_tail_per_heat": 0.5 },
+        "finance": { "op_expense_usd": 700 },
+        "list": { "plain_mole_hunt": 9, "game_mole_hunt": -1 },
+        "analysis": { "rejected_trust": -5, "rejected_pressure": 3, "answer_hint_trust": -5 },
+        "tasks": { "wrong_trust": 4, "wrong_pressure": 5 },
+        "endings": { "triumph_mole_hunt_below": 50, "control_below": 55 }
+      }
+    }
+  },
+  "analysis": {
+    "rejected_trust": -3,
+    "rejected_pressure": 2,
+    "answer_hint_trust": -3
+  },
+  "tasks": {
+    "done_trust": 1,
+    "wrong_trust": 3,
+    "wrong_pressure": 4,
+    "overdue_trust": 4,
+    "overdue_pressure": 6
+  },
   "endings": {
     "triumph_realized": 14,
-    "triumph_mole_hunt_below": 65,
-    "control_below": 75,
+    "triumph_mole_hunt_below": 55,
+    "control_below": 60,
     "double_bottom_trust_below": 20,
     "inspector_trust_below": 35
   },

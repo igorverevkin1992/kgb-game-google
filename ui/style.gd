@@ -343,6 +343,15 @@ static func hbox(sep := 8) -> HBoxContainer:
 	return h
 
 
+## Ряд кнопок с переносом: при крупном тексте (до 130 %) не раздвигает колонку, а уходит на
+## следующую строку.
+static func flow(sep := 8) -> HFlowContainer:
+	var f := HFlowContainer.new()
+	f.add_theme_constant_override("h_separation", sep)
+	f.add_theme_constant_override("v_separation", sep)
+	return f
+
+
 ## Штамп: текст в рамке, повёрнутый на угол.
 static func stamp(text: String, color := STAMP_RED, size := 14, angle := -4.0) -> PanelContainer:
 	var p := PanelContainer.new()
@@ -360,3 +369,30 @@ static func hline(color: Color, thickness := 1) -> ColorRect:
 	c.custom_minimum_size = Vector2(0, thickness)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return c
+
+
+## Общая тема экрана: заметная полоса прокрутки (тёмная дорожка, светлый ползунок), чтобы
+## было видно, что панель листается и ниже есть ещё.
+static func scroll_theme() -> Theme:
+	var th := Theme.new()
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0, 0, 0, 0.28)
+	track.set_corner_radius_all(5)
+	track.content_margin_left = 3
+	track.content_margin_right = 3
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color("#b9a77f")
+	grab.set_corner_radius_all(5)
+	grab.border_color = Color(0, 0, 0, 0.45)
+	grab.set_border_width_all(1)
+	grab.content_margin_left = 5
+	grab.content_margin_right = 5
+	var hot := grab.duplicate()
+	hot.bg_color = Color("#e2cf9f")
+	for cls in ["VScrollBar", "HScrollBar"]:
+		th.set_stylebox("scroll", cls, track)
+		th.set_stylebox("scroll_focus", cls, track)
+		th.set_stylebox("grabber", cls, grab)
+		th.set_stylebox("grabber_highlight", cls, hot)
+		th.set_stylebox("grabber_pressed", cls, hot)
+	return th

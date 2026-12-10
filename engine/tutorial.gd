@@ -7,7 +7,7 @@ class_name Tutorial
 
 const CONDITIONS := ["opened_inbox", "took_clue", "verified_directive", "reached_day", "planned_op",
 	"reached_evening", "resolved_op", "pinned_clue", "sent_report", "approved_analysis",
-	"met_candidate", "paid_agent", "ack"]
+	"met_candidate", "paid_agent", "closed_act", "ack"]
 
 
 ## Выполнено ли условие шага: s — состояние кампании, view — открытый модуль.
@@ -40,6 +40,8 @@ static func done(cond: String, s: Dictionary, view: String) -> bool:
 			return not s.tapes.is_empty() or int(s.act) > 1
 		"paid_agent":
 			return not s.payments.is_empty() or s.agents.values().any(func(a): return a.get("promise_kept", false)) or int(s.act) > 1
+		"closed_act":
+			return s.get("close_requested", false) or int(s.act) > 1
 	return false
 
 
@@ -56,6 +58,9 @@ static func ready(cond: String, s: Dictionary, content: Dictionary) -> bool:
 		# Приколоть сведения можно только к досье: ждём первого установленного кандидата.
 		"pinned_clue":
 			return s.targets.values().any(func(t): return t.unlocked)
+		# «Доложить о завершении» — когда задача фазы выполнена.
+		"closed_act":
+			return s.get("goal_reached", false)
 	return true
 
 

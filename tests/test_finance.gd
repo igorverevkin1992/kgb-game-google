@@ -71,6 +71,28 @@ func test_structuring_after_mlca() -> void:
 	eq(plan.total.treasury, int(c.balance.finance.structuring_treasury))
 
 
+## Летом 1986 года законопроект одобрен Сенатом: закон ещё не действует, но банк уже проверяет
+## дробление — механика работает в пятой фазе, а не после конца кампании.
+func test_structuring_watch_before_mlca() -> void:
+	var c: Dictionary = H.content()
+	var b: Dictionary = c.balance.finance
+	ok(b.structuring_watch_date < b.mlca_date, "проверка банков раньше закона")
+	var last_act: Dictionary = c.campaign.acts[c.campaign.acts.size() - 1]
+	var s := _agent()
+	s.act = int(last_act.act)
+	s.week = int(last_act.weeks.to)
+	ok(Finance.watch_in_force(s, c), "в последнюю неделю кампании банки уже проверяют дробление")
+	ok(not Finance.mlca_in_force(s, c), "закон вступит в силу после кампании")
+	var plan := Finance.plan(s, c, V, 11400, "cash", 2)
+	ok(plan.total.structuring, "дробление замечено")
+	ok(plan.parts[0].watch, "до закона — проверка банка")
+	eq(plan.total.treasury, int(b.structuring_watch_treasury))
+	ok(int(b.structuring_watch_treasury) < int(b.structuring_treasury), "до закона след меньше")
+	s.act = 1
+	s.week = 1
+	ok(not Finance.watch_in_force(s, c), "в 1984 году проверок нет")
+
+
 func test_escrow() -> void:
 	var s := _agent()
 	has_text(_do(s, H.pay(V, 11400, "escrow")).error, "от 60%")
@@ -86,7 +108,7 @@ func test_escrow() -> void:
 func test_rejections() -> void:
 	var s := _agent()
 	has_text(_do(s, H.pay("tar_calloway_martin")).error, "только завербованным")
-	has_text(_do(s, H.pay(V, 999999)).error, "В валютных средствах только")
+	has_text(_do(s, H.pay(V, 999999)).error, "Не хватает валютных средств")
 	has_text(_do(s, H.pay(V, 0)).error, "больше нуля")
 	var night: Dictionary = _do(s, H.NEXT).state
 	has_text(_do(night, H.pay(V)).error, "в среду или пятницу")

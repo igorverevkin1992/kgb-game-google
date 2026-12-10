@@ -48,7 +48,7 @@ func scene_weak_route_warnings() -> void:
 	await press("op-op_a1_recon_first_virginia")
 	for id in ["site_georgetown_post_office", "site_wisconsin_bookshop", "site_leesburg_antiques"]:
 		await press("stop-" + id)
-	has_text("route-warnings", "Точки только в 2 район")
+	has_text("route-warnings", "Точки только в двух районах")
 	has_text("route-warnings", "за пределами 25 миль")
 	await shot("map-warnings")
 

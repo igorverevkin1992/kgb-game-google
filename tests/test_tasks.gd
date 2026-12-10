@@ -29,7 +29,7 @@ func test_needs_material_and_all_answers() -> void:
 	var r := _do(s, a)
 	eq(r.error, "")
 	eq(r.state.tasks.task_a1_zone.status, "done")
-	eq(r.state.centre_trust, s.centre_trust + 3, "всё верно — Доверие +3")
+	eq(r.state.centre_trust, s.centre_trust + int(H.content().balance.tasks.done_trust), "всё верно — Доверие растёт")
 	eq(_do(r.state, a).error, "Задание уже закрыто")
 
 
@@ -37,8 +37,8 @@ func test_wrong_answer_partial() -> void:
 	var s: Dictionary = _do(_week2(), {"type": "read_cable", "cable_id": "cable_a1_w2_surveillance_summary"}).state
 	var r := _do(s, {"type": "answer_task", "task_id": "task_a1_zone", "answers": {"zone": "m50", "sign": "repeat"}})
 	eq([r.state.tasks.task_a1_zone.status, r.state.tasks.task_a1_zone.wrong], ["partial", 1])
-	eq(r.state.centre_trust, s.centre_trust - 1)
-	eq(r.state.risks.moscow_pressure, s.risks.moscow_pressure + 3)
+	eq(r.state.centre_trust, s.centre_trust - int(H.content().balance.tasks.wrong_trust))
+	eq(r.state.risks.moscow_pressure, s.risks.moscow_pressure + int(H.content().balance.tasks.wrong_pressure))
 
 
 func test_overdue_matches_preview() -> void:

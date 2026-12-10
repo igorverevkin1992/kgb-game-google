@@ -108,7 +108,8 @@ func scene_ciphergram_from_week_facts() -> void:
 	var good := _fact(false)
 	await press("fact-%d-embellish" % good)
 	eq(node("report-summary").get_meta("report"), "embellished")
-	has_text("report-summary", "35%")
+	has_text("report-summary", "45%")
+	has_text("report-goal-grace", "до 4-й недели")
 	await press("request-req_a1_fund")
 	has_text("request-cond-req_a1_fund", "откажут")
 	await shot("cipher-ciphergram")
@@ -116,6 +117,29 @@ func scene_ciphergram_from_week_facts() -> void:
 	eq(Game.state.week, 4, "неделя закончилась")
 	eq(Game.state.lies.size(), 1, "ложь записана")
 	eq(Game.state.requests[0].granted, false, "в деньгах отказали")
+
+
+## Задача фазы не выполнена после льготных недель: давление этой ночью видно до отправки доклада.
+func scene_goal_pressure_in_report() -> void:
+	await start(QUIET + QUIET + QUIET + [NEXT, NEXT, NEXT])
+	eq([Game.state.week, Game.state.phase], [4, "night"])
+	# Решения недели — первым вариантом: без них доклад не отправить.
+	for dec in Decisions.arrived(Game.state, Game.content):
+		if not Game.state.decisions.has(dec.decision_id):
+			Game.dispatch({"type": "decide", "decision_id": dec.decision_id, "option_id": dec.options[0].option_id})
+	Game.open("cipher")
+	await frames()
+	ok(exists("report-compose"), "шифрограмма доступна")
+	await press("report-compose")
+	ok(exists("report-goal-pressure"), "строка о давлении за задачу фазы")
+	has_text("report-goal-pressure", "с 4-й недели")
+	var p: int = Game.state.risks.moscow_pressure
+	var fx := Cipher.report_effects(Game.state, Game.content, "truth")
+	await press("cipher-send")
+	eq(Game.state.week, 5, "доклад отправлен: " + Game.last_error)
+	var why: Array = Game.last_events.filter(func(e): return e.type == "risk_changed" and e.risk == "moscow_pressure").map(func(e): return "%s %d→%d" % [e.reason, e.from, e.to])
+	eq(Game.state.risks.moscow_pressure, clampi(p + fx.pressure + fx.goal_pressure, 0, 100), "давление как в предпросмотре: %s" % [why])
+	await shot("cipher-goal-pressure")
 
 
 ## Приёмка этапа (шаг 6): одна полная неделя — директива → проверочный маршрут с хвостом →

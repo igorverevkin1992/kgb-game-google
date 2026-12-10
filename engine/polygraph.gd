@@ -64,6 +64,18 @@ static func new_state(s: Dictionary, content: Dictionary, e: Dictionary) -> Dict
 		"prep": [], "exam": null, "result": "", "rehearsals": 0}
 
 
+## Подготовка закрыта для всех пунктов сразу ("" — открыта): время вышло или проверка уже идёт.
+static func prep_closed(s: Dictionary) -> String:
+	var p = s.get("polygraph")
+	if p == null or p.result != "":
+		return "Проверки на полиграфе сейчас нет"
+	if p.prep.size() >= int(p.slots):
+		return "Времени на подготовку больше нет"
+	if p.exam != null and not p.exam.rehearsal:
+		return "Проверка уже идёт"
+	return ""
+
+
 ## Подготовка доступна: пункт ещё не выбран, есть время, для легенды — банковский контур.
 static func prep_error(s: Dictionary, content: Dictionary, prep_id: String) -> String:
 	var p = s.get("polygraph")
@@ -75,10 +87,8 @@ static func prep_error(s: Dictionary, content: Dictionary, prep_id: String) -> S
 		return "Такого пункта инструктажа нет"
 	if p.prep.has(prep_id):
 		return "Этот пункт инструктажа уже проведён"
-	if p.prep.size() >= int(p.slots):
-		return "Времени на подготовку больше нет"
-	if p.exam != null and not p.exam.rehearsal:
-		return "Проверка уже идёт"
+	if prep_closed(s) != "":
+		return prep_closed(s)
 	if o.kind == "strategy" and p.prep.any(func(id): return prep_option(e, id).kind == "strategy"):
 		return "Стратегия поведения уже выбрана"
 	if o.kind == "legend" and not Finance.legend_available(s, content):
@@ -126,12 +136,27 @@ static func question(content: Dictionary, s: Dictionary) -> Dictionary:
 	return e.question_sequence[x.step] if x.step < e.question_sequence.size() else {}
 
 
-## Варианты ответа на текущий вопрос (некоторые — только после нужной подготовки).
+## Варианты ответа на текущий вопрос (некоторые — только после нужной подготовки). Порядок
+## перемешан, но постоянен (по хешу вопроса и ответа): в контенте лучший ответ часто первый,
+## и игрок не должен угадывать его по месту в списке.
 static func choices(content: Dictionary, s: Dictionary) -> Array:
 	var q := question(content, s)
 	if q.is_empty():
 		return []
-	return q.choices.filter(func(c): return c.requires_prep == "" or s.polygraph.prep.has(c.requires_prep))
+	var out: Array = q.choices.filter(func(c): return c.requires_prep == "" or s.polygraph.prep.has(c.requires_prep))
+	out.sort_custom(func(a, b): return _order(q, a) < _order(q, b))
+	return out
+
+
+## Объяснения волнения в постоянном перемешанном порядке (как и ответы).
+static func rationalizations(e: Dictionary) -> Array:
+	var out: Array = e.rationalizations.duplicate()
+	out.sort_custom(func(a, b): return hash("r|" + String(a.option_id)) < hash("r|" + String(b.option_id)))
+	return out
+
+
+static func _order(q: Dictionary, c: Dictionary) -> int:
+	return hash(String(q.q_id) + "|" + String(c.choice_id))
 
 
 ## Пик реакции на значимый вопрос при этом ответе: исходный − устойчивость + стресс денег.

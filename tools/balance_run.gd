@@ -4,10 +4,19 @@ extends SceneTree
 
 func _init() -> void:
 	var c := ContentLoader.game_content()
+	var runs := []
 	for st in Autoplay.STRATEGIES:
-		var r := Autoplay.run(c, st)
+		runs.append([st, Difficulty.DEFAULT])
+	# Уровни сложности: осторожный, торопливый и «средние» на лёгком и сложном уровне.
+	for level in Difficulty.LEVELS:
+		if level != Difficulty.DEFAULT:
+			for st in Autoplay.STRATEGIES.filter(func(x): return x != "hasty"):
+				runs.append([st, level])
+	for run in runs:
+		var st: String = run[0]
+		var r := Autoplay.run(c, st, run[1])
 		var s: Dictionary = r.state
-		print("━━ Стратегия «%s» → концовка: %s" % [st, r.ending])
+		print("━━ Стратегия «%s», уровень %s → концовка: %s" % [st, run[1], r.ending])
 		for act in r.weeks:
 			print("   фаза %d: недели %d–%d" % [act, r.weeks[act][0], r.weeks[act][1]])
 		var rec: Array = s.targets.keys().filter(func(id): return s.targets[id].recruited and not s.targets[id].lost)

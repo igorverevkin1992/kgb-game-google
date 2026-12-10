@@ -9,8 +9,17 @@ const VIEWS := ["map", "mice", "cipher", "finance", "dialog", "counterintel", "i
 const SETTINGS_SLOT := "settings"
 const TEXT_SCALES := [1.0, 1.15, 1.3]
 
-var content: Dictionary = {}
+## Контент игры с балансом уровня сложности текущей кампании (Difficulty.of): интерфейс
+## показывает в предпросмотрах те же числа, что применит движок.
+var content: Dictionary = {}:
+	get:
+		return Difficulty.of(_content, state)
+	set(v):
+		_content = v
+var _content: Dictionary = {}
 var state: Dictionary = {}
+## Уровень сложности для новой игры (выбор в главном меню и на вкладке «Сохранения»).
+var new_difficulty := Difficulty.DEFAULT
 var storage = null
 ## Отладка: стол как в акте N (на сам движок не влияет).
 var debug_act := 0
@@ -68,6 +77,8 @@ var _idle := 0.0
 ## Открытый документ в лотке входящих и выбранный ящик (InboxView.FOLDERS).
 var inbox_selected := ""
 var inbox_folder := "all"
+## Сколько документов списка «Входящих» показано (InboxView.PAGE и больше — «Показать ещё»).
+var inbox_limit := 0
 ## Черновики ответов на задания Центра: {task_id: {q_id: option_id}}.
 var task_draft := {}
 ## Доска мотивов: выбранная улика из стопки, открытое заключение и его черновик.
@@ -126,10 +137,11 @@ func _ready() -> void:
 	add_child(steam)
 	telemetry = Telemetry.new()
 	add_child(telemetry)
-	var args := OS.get_cmdline_user_args()
+	# Отладочные ключи (--act=N, --new, --desk) в релизной сборке не действуют.
+	var args: PackedStringArray = PackedStringArray() if release_build else OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--act="):
-			debug_act = clampi(int(a.trim_prefix("--act=")), 1, 4)
+			debug_act = clampi(int(a.trim_prefix("--act=")), 1, content.campaign.acts.size())
 	_load_settings()
 	_prepare_author()
 	sound.start_ambient()
@@ -143,6 +155,7 @@ func _ready() -> void:
 	var loaded := Saves.load_slot(storage, Saves.AUTOSAVE, content)
 	if loaded.ok:
 		state = loaded.state
+		sync_achievements()
 		if loaded.get("restored", false):
 			save_notice = T.t("saves.restored")
 			push_warning("[сохранение] %s — взята резервная копия" % loaded.main_error)
@@ -174,9 +187,12 @@ func _start_telemetry() -> void:
 ## Для тестов интерфейса: чистое хранилище в памяти и заданное состояние.
 func reset_for_test(new_state: Dictionary = {}, mem_storage = null) -> void:
 	storage = mem_storage if mem_storage != null else Saves.MemoryStorage.new()
+	Overlays.reset_service()
+	Overlays.service_tab = "saves"
 	state = new_state if not new_state.is_empty() else Campaign.new_campaign(content).state
 	Saves.persist(storage, null, state, content)
 	debug_act = 0
+	new_difficulty = Difficulty.DEFAULT
 	_play_acc = 0.0
 	demo_build = false
 	vkplay_build = false
@@ -293,7 +309,9 @@ func _event_sound(events: Array) -> void:
 
 
 func new_game(ironman := false) -> void:
-	var r := Campaign.new_campaign(content)
+	var r := Campaign.new_campaign(content, new_difficulty)
+	# Метка кампании: контрольные точки прежней игры в списке загрузки помечаются.
+	r.state.campaign_id = "%d-%d" % [Time.get_unix_time_from_system(), randi() % 100000]
 	if ironman:
 		r.state.flags.append(Campaign.IRONMAN_FLAG)
 	if demo_build and Campaign.demo_last_act(content) > 0:
@@ -327,8 +345,14 @@ func set_evidence_side(i: int) -> void:
 	changed.emit()
 
 
+func show_more_inbox(n: int) -> void:
+	inbox_limit = n
+	changed.emit()
+
+
 func set_inbox_folder(f: String) -> void:
 	inbox_folder = f
+	inbox_limit = 0
 	changed.emit()
 
 
@@ -373,6 +397,12 @@ func open_store() -> void:
 
 
 ## Загрузить слот; возвращает текст ошибки или "".
+## Сверка достижений с журналом кампании: открывает то, что было заработано без Steam.
+func sync_achievements() -> void:
+	if steam != null and not state.is_empty():
+		steam.unlock_many(Achievements.from_log(content, state))
+
+
 func load_game(slot: String) -> String:
 	var r := Saves.load_slot(storage, slot, content)
 	if not r.ok:
@@ -380,6 +410,7 @@ func load_game(slot: String) -> String:
 	_play_acc = 0.0
 	storage.write(Saves.AUTOSAVE, Saves.serialize(r.state))
 	state = r.state
+	sync_achievements()
 	last_events = []
 	_clear_ui()
 	saved_at = Time.get_ticks_msec()
@@ -397,6 +428,8 @@ func save_to_slot(slot: String) -> bool:
 
 
 func is_unlocked(v: String) -> bool:
+	if not Modules.ORDER.has(v):
+		return false  # неизвестный модуль (опечатка в вызове) не открываем — экран не падает
 	return v == "inbox" or act() >= Modules.unlock_act(v)
 
 
@@ -497,7 +530,16 @@ func open_menu() -> void:
 	changed.emit()
 
 
+func set_new_difficulty(level: String) -> void:
+	if Difficulty.LEVELS.has(level):
+		new_difficulty = level
+		sfx("click")
+		changed.emit()
+
+
 func set_menu_page(page: String) -> void:
+	if page == "new" and menu_page != "new":
+		new_difficulty = Difficulty.level_of(state)  # по умолчанию — уровень текущей кампании
 	menu_page = page
 	menu_error = ""
 	changed.emit()
@@ -512,6 +554,7 @@ func menu_continue() -> void:
 		changed.emit()
 		return
 	state = loaded.state
+	sync_achievements()
 	save_notice = ""
 	menu_open = false
 	menu_page = ""
@@ -608,6 +651,8 @@ func quit_game() -> void:
 
 
 func open_service() -> void:
+	if not service_open:
+		Overlays.reset_service()  # старая ошибка загрузки и начатое подтверждение не переживают закрытие
 	service_open = true
 	analyst_open = false
 	changed.emit()
@@ -974,6 +1019,7 @@ func _clear_ui() -> void:
 	last_error = ""
 	inbox_selected = ""
 	inbox_folder = "all"
+	inbox_limit = 0
 	task_draft = {}
 	evidence_selected = ""
 	evidence_side = 0

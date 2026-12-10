@@ -34,14 +34,15 @@ func test_howard_and_cascade() -> void:
 	s = H.play(self, s, [_act("card_sfera", "arrest"), _act("card_colonel", "arrest"), _act("card_pvo", "arrest")]).state
 	ok(ArrestWindow.preview(H.play(self, H.act4_state(), [_act("card_colonel", "arrest")]).state, c, "card_pvo", "arrest").cascade == false, "два ареста без «Ховарда» — ещё не каскад")
 	ok(ArrestWindow.preview(s, c, "card_major", "arrest").cascade, "третий — каскад, предупреждение заранее")
-	eq(ArrestWindow.preview(s, c, "card_k_officer", "natural").mole_hunt, 2)
+	var b: Dictionary = c.balance.list
+	eq(ArrestWindow.preview(s, c, "card_k_officer", "natural").mole_hunt, int(b.natural_mole_hunt))
 	s = H.play(self, s, [_act("card_major", "arrest")]).state
 	eq(ArrestWindow.plain_tonight(s, c), 3)
 	var r := H.play(self, s, _night())
 	s = r.state
 	ok(r.events.any(func(e): return e.type == "list_cascade"), "каскад: три ареста без «Ховарда» за неделю")
 	ok(s.flags.has("draconian_measures") and s.flags.has("anlace"))
-	eq(s.risks.mole_hunt, mini(100, mh + 1 + 6 * 3 + 25), "Ховард +1, три ареста по +6, каскад +25")
+	eq(s.risks.mole_hunt, mini(100, mh + int(b.howard_mole_hunt) + int(b.plain_mole_hunt) * 3 + int(b.cascade_mole_hunt)), "Ховард, три ареста, каскад")
 	eq(ArrestWindow.status(s, "card_sfera"), "arrested")
 
 
@@ -57,7 +58,7 @@ func test_natural_and_game() -> void:
 	eq(ArrestWindow.status(s, "card_k_officer"), "natural")
 	has_text(_do(H.act4_state(), _act("card_general", "natural")).error, "не обосновать")
 	has_text(_do(H.act4_state(), _act("card_colonel", "game")).error, "не годится")
-	ok(s.risks.mole_hunt <= mh + 2, "естественный провал почти не тревожит Лэнгли")
+	ok(s.risks.mole_hunt <= mh + int(H.content().balance.list.natural_mole_hunt), "естественный провал почти не тревожит Лэнгли")
 
 
 func test_quota_failed_and_contest() -> void:

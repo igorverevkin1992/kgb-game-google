@@ -19,7 +19,7 @@ func scene_console() -> void:
 	await press("card-card_major")
 	has_text("card-detail", "Перебежчик о нём не знал")
 	has_text("card-action-arrest", "каскад")
-	has_text("card-action-natural", "+2")
+	has_text("card-action-natural", "+3")
 	await shot("counterintel-list")
 	await press("card-action-natural")
 	has_text("card-status", "ГОТОВИТСЯ ПРОВАЛ")

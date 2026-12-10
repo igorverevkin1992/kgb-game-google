@@ -40,7 +40,7 @@
       "effects": {
         "centre_trust": 3,
         "flag_set": "monopoly_known",
-        "weekly_sog_heat": -2
+        "weekly_sog_heat": -1
       }
     }
   ]

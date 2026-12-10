@@ -34,40 +34,34 @@ func scene_letter_from_home() -> void:
 
 
 func scene_epilogue_after_phase_one() -> void:
-	await start(QUIET + QUIET + [NEXT,
-		{"type": "plan_op", "op_id": "op_a1_recon_potomac_cellar", "route": H.GOOD_ROUTE}, NEXT,
-		{"type": "resolve_op", "op_id": "op_a1_recon_potomac_cellar", "decision": "continue"},
-		_pin("clue_calloway_post_review", "ego"), _pin("clue_calloway_bar_regulars", "ego"), _pin("clue_calloway_vgu_profile", "ego"),
-		{"type": "submit_analysis", "target_id": C, "axis": "ego", "access": "se_division_habits", "channel": "false_flag"},
-		{"type": "recruitment", "target_id": C, "result": "success"},
-		{"type": "pay_agent", "target_id": C, "amount": 4800, "instrument": "cash", "parts": 1}, NEXT,
-		{"type": "submit_report", "report": "truth"}])
-	# Финал всей операции (после последней фазы) — ставим его прямо, без прохождения второй фазы.
-	Game.state.ending = "clean_triumph"
-	Game.state.flags.append("family_kept")  # итог семьи ставит движок в финале
+	# Финал всей операции — настоящий: осторожный автоигрок проходит кампанию до «Чистого триумфа»,
+	# поэтому итоги, условия и строки на экране правдивы (скриншот годится и для магазина).
+	var run := Autoplay.run(H.content(), "careful")
+	eq(run.ending, "clean_triumph", "осторожная игра — «Чистый триумф»")
+	Game.reset_for_test(run.state)
 	Game.phase_card = 0
 	Game.changed.emit()
-	await frames()
+	await frames(3)
 	eq(node("ending").get_meta("ending"), "clean_triumph")
 	has_text("ending", "ЧИСТЫЙ ТРИУМФ")
 	has_text("ending-checklist", "Условия «Чистого триумфа»")
 	has_text("ending-stats", "реализовано дел")
+	ok(not exists("ending-cause"), "у финала кампании нет строки о причине провала")
 	await shot("ending-clean-triumph")
 	# Эпилог: хроника своей концовки, затем документальная хроника дела Эймса.
 	await press("ending-epilogue")
 	eq(node("epilogue").get_meta("page"), 0)
 	has_text("epilogue", "чистая партия")
-	await press("epilogue-next")
-	has_text("epilogue", "Шереметьеве")
-	await press("epilogue-next")
-	has_text("epilogue", "16 апреля 1985")
-	for i in 2:
-		await press("epilogue-next")
-	has_text("epilogue", "Черкашин")
+	# Дальше — хроники судеб (их число зависит от прохождения), затем дело Эймса: листаем до нужного.
+	for want in ["Шереметьеве", "16 апреля 1985", "Черкашин"]:
+		while exists("epilogue-next") and not text_of("epilogue").contains(want):
+			await press("epilogue-next")
+		has_text("epilogue", want)
 	await shot("epilogue-cherkashin")
 	while exists("epilogue-next"):
 		await press("epilogue-next")
-	has_text("epilogue", "Лист 7 из 7")
+	var pages := Archive.epilogue(Game.state, Game.content).size()
+	has_text("epilogue", "Лист %d из %d" % [pages, pages])
 	await press("epilogue-close")
 	ok(exists("ending"), "назад к итогу")
 	await press("ending-archive")

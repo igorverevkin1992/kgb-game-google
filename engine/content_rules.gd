@@ -27,6 +27,7 @@ static func check(content: Dictionary, file_of: Dictionary, opts := {}) -> Array
 	_board(ctx)
 	_cipher(ctx)
 	_dialogs(ctx)
+	_echo(ctx)
 	_finance(ctx)
 	_achievements(ctx)
 	_age16(ctx)
@@ -39,6 +40,7 @@ static func check(content: Dictionary, file_of: Dictionary, opts := {}) -> Array
 	_act3(ctx)
 	_act4(ctx)
 	_volume(ctx, opts.get("ui", {}))
+	_difficulty(ctx)
 	_diamonds(ctx)
 	return ctx.issues
 
@@ -468,6 +470,50 @@ static func _dialogs(ctx: Dictionary) -> void:
 			_push(ctx, "error", "dialog", "Беседу невозможно выиграть даже идеальной игрой: Раппорт не доходит до %d%% раньше, чем Тревога до %d%%" % [d.offer_rapport, d.max_anxiety], id, id)
 		elif Meeting.winnable(d, r0, a0, []):
 			_push(ctx, "warning", "dialog", "Беседу можно выиграть без козырей из досье — доска мотивов на встрече не нужна", id, id)
+
+
+## Ответ собеседника не должен начинаться с повтора слов героя с многоточием («Живым… Спасибо.»):
+## одна-две такие реплики звучат живо, сплошные — превращаются в привычку текста.
+static var _echo_re: RegEx
+
+
+static func _echo(ctx: Dictionary) -> void:
+	if _echo_re == null:
+		_echo_re = RegEx.create_from_string("^«?([А-Яа-яЁё\\- ]{1,40}?)(…|\\.\\.\\.)")
+	for d in ctx.content.dialogs:
+		_echo_walk(ctx, d, d.dialog_id, d.dialog_id)
+
+
+static func _echo_walk(ctx: Dictionary, o: Variant, path: String, id: String) -> void:
+	if o is Dictionary:
+		if o.get("line") is Dictionary and o.get("reply") is Dictionary:
+			var reply := String(o.reply.get("ru", ""))
+			var m := _echo_re.search(reply)
+			if m != null:
+				var line_stems := {}
+				for w in _echo_words(String(o.line.get("ru", ""))):
+					line_stems[_echo_stem(w)] = true
+				var head := _echo_words(m.get_string(1))
+				if head.size() <= 4 and head.any(func(w): return w.length() > 2 and line_stems.has(_echo_stem(w))):
+					_push(ctx, "warning", "echo", "Ответ начинается с повтора слов героя («%s…») — начните со своей мысли" % m.get_string(1).strip_edges(), path + ".reply.ru", id)
+		for k in o:
+			_echo_walk(ctx, o[k], "%s.%s" % [path, k], id)
+	elif o is Array:
+		for i in o.size():
+			_echo_walk(ctx, o[i], "%s[%d]" % [path, i], id)
+
+
+static func _echo_words(s: String) -> Array:
+	var out := []
+	for w in s.replace("ё", "е").replace("Ё", "Е").to_lower().split(" ", false):
+		var clean := w.strip_edges().trim_suffix(",").trim_suffix(".").trim_suffix("?").trim_suffix("!").trim_suffix("…").trim_prefix("«").trim_suffix("»")
+		if clean != "":
+			out.append(clean)
+	return out
+
+
+static func _echo_stem(w: String) -> String:
+	return w.substr(0, maxi(4, w.length() - 3)) if w.length() > 4 else w
 
 
 ## Встреча на связи: агент с личным контактом, порядок без повторов, выигрываемость при средней
@@ -950,6 +996,12 @@ static func _volume(ctx: Dictionary, ui: Dictionary) -> void:
 		var share := float(br.words) / maxf(1.0, float(r.total))
 		if share > float(b.branch_share_max):
 			_push(ctx, "warning", "volume", "Вариант «%s» открывает %d слов (%d%% игры) — ветка слишком толстая, её увидит не каждый" % [br.option_id, br.words, int(share * 100)], "%s.options" % br.decision_id, br.decision_id)
+
+
+## Уровни сложности: поправки — только к существующим числам баланса.
+static func _difficulty(ctx: Dictionary) -> void:
+	for msg in Difficulty.patch_errors(ctx.content.balance):
+		_push(ctx, "error", "difficulty", "Уровни сложности: " + msg, "difficulty.levels", "", "balance.json")
 
 
 ## 21. Бриллиантовое ветвление: при любом варианте решения задачи следующих фаз достижимы —

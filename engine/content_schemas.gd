@@ -506,6 +506,9 @@ static func _build() -> void:
 			}),
 			# Валютные средства, которые Центр переводит резидентуре в начале фазы.
 			"fund_usd": Schema.opt(Schema.i(0, 1000000), 0),
+			# Сколько недель сверх balance.moscow_pressure.grace_weeks Центр не торопит с задачей фазы
+			# (задача по сюжету достижима только к концу фазы).
+			"grace_extra_weeks": Schema.opt(Schema.i(0, 30), 0),
 			# Сколько дней в одном ходе-«неделе» (четвёртая фаза идёт по две недели за ход).
 			"days_per_week": Schema.opt(Schema.i(1, 31), 7),
 			# «Окно арестов» (четвёртая фаза): недели графика и квоты Центра (нарастающим итогом).
@@ -586,6 +589,9 @@ static func _build() -> void:
 		"finance": Schema.obj({
 			"ctr_threshold_usd": Schema.i(1), "ctr_treasury": delta, "structuring_treasury": delta,
 			"mlca_date": Schema.s("^\\d{4}-\\d{2}-\\d{2}$", "дата в формате ГГГГ-ММ-ДД"),
+			# Законопроект одобрен Сенатом: банки уже проверяют дробление (след меньше, чем по закону).
+			"structuring_watch_date": Schema.opt(Schema.s("^(\\d{4}-\\d{2}-\\d{2})?$", "дата в формате ГГГГ-ММ-ДД"), ""),
+			"structuring_watch_treasury": Schema.opt(delta, 0),
 			"op_expense_usd": Schema.i(0), "max_parts": Schema.i(1, 5),
 			"lifestyle_factor": Schema.n(0, 5), "lifestyle_decay": Schema.i(0, 100), "lifestyle_danger_treasury": delta,
 			"loyalty_unpaid_week": Schema.i(0, 100), "loyalty_promise_cash": delta, "loyalty_promise_escrow": delta,
@@ -597,6 +603,12 @@ static func _build() -> void:
 			"start": scale, "reply_weeks": Schema.i(1, 8), "no_reply": delta,
 			"crisis_below": scale, "close_from": scale, "lost_below": scale,
 		}), {"start": 60, "reply_weeks": 2, "no_reply": -4, "crisis_below": 25, "close_from": 70, "lost_below": 30}),
+		# Уровни сложности: поправки к числам баланса (Difficulty, правило валидатора _difficulty).
+		"difficulty": Schema.opt(Schema.obj({"levels": {"type": "dict", "of": {"type": "dict", "of": {"type": "any"}}}}), {"levels": {}}),
+		# Доска мотивов: отклонённое заключение и третья подсказка (ответ) стоят Доверия Центра.
+		"analysis": Schema.opt(Schema.obj({
+			"rejected_trust": delta, "rejected_pressure": delta, "answer_hint_trust": delta,
+		}), {"rejected_trust": 0, "rejected_pressure": 0, "answer_hint_trust": 0}),
 		# Задания Центра: Доверие за верный ответ, штрафы за ошибку и просрочку.
 		"tasks": Schema.opt(Schema.obj({
 			"done_trust": delta, "wrong_trust": delta, "wrong_pressure": delta,

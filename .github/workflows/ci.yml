@@ -50,10 +50,12 @@ jobs:
         with:
           name: GodShpionov-vkplay
           path: build/vkplay/
+          if-no-files-found: ignore  # без ID эмуляции VK Play сборка пропускается
           retention-days: 30
       - name: Демоверсия для VK Play
         uses: actions/upload-artifact@v4
         with:
           name: GodShpionov-vkplay-demo
           path: build/vkplay-demo/
+          if-no-files-found: ignore  # без ID эмуляции VK Play сборка пропускается
           retention-days: 30

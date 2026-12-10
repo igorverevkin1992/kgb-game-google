@@ -5,6 +5,8 @@ class_name Calendar
 
 ## Ширина колонки кнопок справа от листа календаря.
 const COL_W := 210.0
+## Сколько колонке места на стене: от верха календаря (26) до края стола (300).
+const WALL_H := 268.0
 
 
 static func build() -> Control:
@@ -55,8 +57,10 @@ static func build() -> Control:
 	c.position = Vector2(172, 0)
 	c.custom_minimum_size = Vector2(COL_W, 0)
 	# Подсказка дня уступает место строке о выполненной задаче фазы (колонка не длиннее стены).
-	if not s.goal_reached:
-		c.add_child(Style.para(T.t("phase.%s.hint" % s.phase), COL_W, Style.mono(), 12, Color(Style.PAPER, 0.75)))
+	var hint := Style.para(T.t("phase.%s.hint" % s.phase), COL_W, Style.mono(), 12, Color(Style.PAPER, 0.75)) if not s.goal_reached else null
+	if hint != null:
+		hint.name = "calendar-hint"
+		c.add_child(hint)
 	if s.phase == "night":
 		# Быстрое донесение «как есть» или шифрограмма на «Фиалке» (приукрасить, умолчать, запрос).
 		var tb := Style.button(T.t("report.truth"), "report-truth", Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.55), 13)
@@ -98,6 +102,15 @@ static func build() -> Control:
 		if b is Button:
 			b.custom_minimum_size.x = COL_W
 			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Крупный текст: колонка не помещается на стене (до края стола) — подсказка дня уходит
+	# во всплывающую подсказку первой кнопки, кнопки остаются на стене.
+	if hint != null and _column_height(c) > WALL_H:
+		c.remove_child(hint)
+		hint.free()
+		for b in c.get_children():
+			if b is Button:
+				b.tooltip_text = T.t("phase.%s.hint" % s.phase) + ("\n\n" + b.tooltip_text if b.tooltip_text != "" else "")
+				break
 	if Game.saved_at > 0:
 		var saved := Style.label(T.t("saves.saved").to_upper(), Style.form(true), 12, Color("#a9c89c"), false)
 		saved.name = "save-indicator"
@@ -112,6 +125,19 @@ static func build() -> Control:
 		c.add_child(err)
 	root.add_child(c)
 	return root
+
+
+## Высота колонки по размерам шрифта (до раскладки контейнера): текст переносится по ширине колонки,
+## у кнопки — поля по 8 пикселей.
+static func _column_height(c: VBoxContainer) -> float:
+	var h := 0.0
+	for n in c.get_children():
+		if n is Label or n is Button:
+			var font: Font = n.get_theme_font("font")
+			var size: int = n.get_theme_font_size("font_size")
+			var pad := 16.0 if n is Button else 0.0
+			h += font.get_multiline_string_size(n.text, HORIZONTAL_ALIGNMENT_LEFT, COL_W - pad, size).y + pad
+	return h + 6.0 * maxi(0, c.get_child_count() - 1)
 
 
 static func _sheet_box() -> StyleBoxFlat:

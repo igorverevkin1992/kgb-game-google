@@ -250,6 +250,10 @@ func _poly(pts: Array, color: Color, width: float) -> void:
 
 func _text(p: Vector2, text: String, size_px: int, bold := false) -> void:
 	var f := Style.form(bold)
+	# Подпись не выходит за рамку карты: у правого края сдвигается влево, у верхнего — вниз.
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+	p.x = clampf(p.x, 4.0, maxf(4.0, size.x - w - 6.0))
+	p.y = clampf(p.y, size_px + 2.0, size.y - 6.0)
 	# Обводка цветом бумаги, чтобы подпись читалась поверх линий.
 	draw_string_outline(f, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, 5, Color("#f0e6cc"))
 	draw_string(f, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, Style.INK)

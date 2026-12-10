@@ -204,7 +204,14 @@ static func _cipher_tape(cable: Dictionary) -> Control:
 	var text := ""
 	for i in groups.size():
 		text += groups[i] + ("\n" if (i + 1) % 10 == 0 else "   ")
-	var body := Style.para(text.strip_edges(), RIGHT_W - 44, Style.mono(), 19, Style.INK)
+	# Ряд — ровно десять групп: при крупном тексте шрифт ленты уменьшается, пока ряд помещается.
+	var width := RIGHT_W - 44
+	var row := "   ".join(PackedStringArray(groups.slice(0, 10)))
+	var size := Style.fs(19)
+	while size > 14 and Style.mono().get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width - 8:
+		size -= 1
+	var body := Style.para(text.strip_edges(), width, Style.mono(), 19, Style.INK)
+	body.add_theme_font_size_override("font_size", size)
 	body.add_theme_constant_override("line_spacing", 8)
 	v.add_child(body)
 	p.add_child(v)
@@ -256,8 +263,8 @@ static func _verify(s: Dictionary, cable: Dictionary) -> Control:
 	else:
 		v.add_child(Style.para(T.t("cipher.verifyHint"), RIGHT_W - 40, Style.mono(), 15, Style.PAPER))
 		v.add_child(Style.para(T.t("cipher.verifyStakes", {
-			"trust": _signed(b.query_genuine_trust), "pressure": _signed(b.query_genuine_pressure),
-			"sog": _signed(b.accept_forged_sog_heat), "bonus": _signed(b.query_forged_trust)}), RIGHT_W - 40, Style.mono(), 13, Color(Style.PAPER, 0.7)))
+			"trust": Fmt.signed(b.query_genuine_trust), "pressure": Fmt.signed(b.query_genuine_pressure),
+			"sog": Fmt.signed(b.accept_forged_sog_heat), "bonus": Fmt.signed(b.query_forged_trust)}), RIGHT_W - 40, Style.mono(), 13, Color(Style.PAPER, 0.7)))
 		var row := Style.hbox(10)
 		var acc := Style.button(T.t("cipher.accept"), "cipher-accept", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 15)
 		acc.pressed.connect(Game.verify_directive.bind(cable.cable_id, "accept"))
@@ -396,9 +403,9 @@ static func _fx_text(fx: Dictionary) -> String:
 	if fx.get("fund_usd", 0) != 0:
 		parts.append(T.t("cipher.fx.fund", {"usd": Fmt.usd(fx.fund_usd)}))
 	if fx.get("centre_trust", 0) != 0:
-		parts.append(T.t("cipher.fx.trust", {"d": _signed(fx.centre_trust)}))
+		parts.append(T.t("cipher.fx.trust", {"d": Fmt.signed(fx.centre_trust)}))
 	if fx.get("moscow_pressure", 0) != 0:
-		parts.append(T.t("cipher.fx.pressure", {"d": _signed(fx.moscow_pressure)}))
+		parts.append(T.t("cipher.fx.pressure", {"d": Fmt.signed(fx.moscow_pressure)}))
 	if fx.get("extend_act_weeks", 0) != 0:
 		var n: int = fx.extend_act_weeks
 		parts.append(T.t("cipher.fx.weeks", {"n": n, "w": Fmt.plural(n, "неделя", "недели", "недель")}))
@@ -415,16 +422,22 @@ static func _summary(s: Dictionary, report: String, w: float) -> Control:
 	p.set_meta("report", report)
 	var v := Style.vbox(4)
 	v.add_child(Style.label(T.t("cipher.kind." + report).to_upper(), Style.form(true), 18, Style.STAMP_RED if report != "truth" else Style.INK))
-	v.add_child(Style.para(T.t("cipher.effects", {"trust": _signed(fx.trust), "pressure": _signed(fx.pressure)}), w, Style.mono(), 14, Style.INK))
+	v.add_child(Style.para(T.t("cipher.effects", {"trust": Fmt.signed(fx.trust), "pressure": Fmt.signed(fx.pressure)}), w, Style.mono(), 14, Style.INK))
 	if int(fx.get("overdue_tasks", 0)) > 0:
 		v.add_child(Style.para(T.t("cipher.overdueTasks", {"n": fx.overdue_tasks}), w, Style.mono(), 13, Style.STAMP_RED))
+	# Давление за невыполненную задачу фазы — от доклада не зависит, но приходит этой же ночью.
+	if int(fx.get("goal_pressure", 0)) != 0:
+		var gl := Style.para(T.t("cipher.goal." + String(fx.goal_kind), {"d": Fmt.signed(fx.goal_pressure), "week": fx.goal_since}), w, Style.mono(), 13, Style.STAMP_RED)
+		gl.name = "report-goal-pressure"
+		v.add_child(gl)
+	elif int(fx.get("goal_since", 0)) > int(s.week):
+		var gq := Style.para(T.t("cipher.goal.grace", {"week": fx.goal_since}), w, Style.mono(), 13, Style.INK)
+		gq.name = "report-goal-grace"
+		v.add_child(gq)
 	if fx.lie:
 		v.add_child(Style.para(T.t("cipher.lieRisk", {
 			"week": fx.check_week, "pct": int(round(fx.lie_chance * 100)),
-			"trust": _signed(b.centre_trust.lie_uncovered), "pressure": _signed(b.moscow_pressure.lie_uncovered)}), w, Style.mono(), 14, Style.STAMP_RED))
+			"trust": Fmt.signed(b.centre_trust.lie_uncovered), "pressure": Fmt.signed(b.moscow_pressure.lie_uncovered)}), w, Style.mono(), 14, Style.STAMP_RED))
 	p.add_child(v)
 	return p
 
-
-static func _signed(n: int) -> String:
-	return ("+%d" % n) if n > 0 else str(n)

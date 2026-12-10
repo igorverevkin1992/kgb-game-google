@@ -59,7 +59,8 @@ static func build() -> Control:
 	if can_continue:
 		v.add_child(_item("continue", T.t("menu.continue"), Game.menu_continue))
 		if not info.is_empty():
-			var sub := Style.label(Overlays._slot_label(info), Style.mono(), 13, Color(Style.PAPER, 0.6), false)
+			# Перенос по ширине колонки меню: длинная строка уходила под лист открытого пункта.
+			var sub := Style.para(Overlays._slot_label(info), 420, Style.mono(), 13, Color(Style.PAPER, 0.6))
 			sub.name = "menu-continue-info"
 			v.add_child(sub)
 	if Game.save_notice != "":
@@ -97,6 +98,8 @@ static func _item(id: String, text: String, action: Callable) -> Button:
 	b.add_theme_font_override("font", Style.form(true))
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(420, 0)
+	# Заголовок шире колонки: без этого пункт растягивается на ширину заголовка и подсветка уходит под бумагу.
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.pressed.connect(action)
 	return b
 
@@ -122,6 +125,13 @@ static func _page(page: String) -> Control:
 			Overlays._settings_tab(v)
 		"about":
 			v.add_child(Style.para(T.t("menu.aboutText", {"key": "[F8]"}), PAPER_W - 96, Style.serif(), 17, Style.INK))
+			# Уровни сложности: что меняется (выбирается при новой игре, в кампании не меняется).
+			v.add_child(Overlays._h3(T.t("menu.aboutDifficulty")))
+			for lv in Difficulty.LEVELS:
+				var line := "%s. %s" % [T.t("difficulty.%s.name" % lv), T.t("difficulty.%s.text" % lv)]
+				var pl := Style.para(line, PAPER_W - 96, Style.serif(), 16, Style.INK)
+				pl.name = "about-difficulty-" + lv
+				v.add_child(pl)
 	var back := Style.paper_button("%s  [Esc]" % T.t("menu.back"), "menu-back")
 	back.pressed.connect(Game.set_menu_page.bind(""))
 	v.add_child(back)
@@ -142,6 +152,7 @@ static func _new_page(v: VBoxContainer) -> void:
 		var warn := Style.para(T.t("menu.newWarn"), PAPER_W - 96, Style.mono(), 14, Style.STAMP_RED)
 		warn.name = "menu-new-warn"
 		v.add_child(warn)
+	v.add_child(Overlays.difficulty_picker(PAPER_W - 96))
 	var normal := Style.paper_button(T.t("menu.newNormal"), "menu-new-normal")
 	normal.pressed.connect(Game.menu_new_game.bind(false))
 	v.add_child(normal)

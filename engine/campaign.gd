@@ -48,7 +48,11 @@ const DEMO_END := "demo_complete"
 
 # ——— Новая кампания ———
 
-static func new_campaign(content: Dictionary) -> Dictionary:
+## level — уровень сложности (Difficulty: recruit, operative, resident); "" — по умолчанию.
+static func new_campaign(raw_content: Dictionary, level := "") -> Dictionary:
+	if level == "":
+		level = Difficulty.DEFAULT
+	var content := Difficulty.for_level(raw_content, level)
 	var acts: Array = content.campaign.acts.duplicate()
 	acts.sort_custom(func(a, b): return a.act < b.act)
 	var first: Dictionary = acts[0]
@@ -102,6 +106,8 @@ static func new_campaign(content: Dictionary) -> Dictionary:
 		"list": null,
 		"polygraph": null,
 		"rng": b.start.seed,
+		"difficulty": level,
+		"campaign_id": "",
 		"ending": null,
 		"log": [],
 	}
@@ -119,7 +125,32 @@ static func initial_target_state(t: Dictionary) -> Dictionary:
 
 # ——— Главная функция ———
 
-static func dispatch(state: Dictionary, content: Dictionary, action: Dictionary) -> Dictionary:
+## Строковые поля действий: недостающие становятся "" (неполное действие отклоняется
+## по-русски, а не роняет движок). Числа и словари читаются через get с умолчанием.
+## (decision, operative, time — со своими умолчаниями, их не трогаем.)
+const STRING_FIELDS := ["type", "access", "action", "axis", "cable_id", "card_id", "channel", "clue_id",
+	"instrument", "op_id", "option_id", "prep_id", "result", "target_id", "tone", "choice_id", "dialog_id",
+	"decision_id", "item_id", "detail_id", "task_id", "report", "request"]
+
+## Поля-словари и списки: значение другого типа отбрасывается (как будто поля нет).
+const SHAPED_FIELDS := {"choices": TYPE_DICTIONARY, "answers": TYPE_DICTIONARY, "route": TYPE_ARRAY, "cable_ids": TYPE_ARRAY,
+	"amount": TYPE_INT, "parts": TYPE_INT, "rehearsal": TYPE_BOOL, "cancel": TYPE_BOOL}
+
+
+static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dictionary) -> Dictionary:
+	var action := raw_action.duplicate()
+	for k in STRING_FIELDS:
+		if not (action.get(k) is String):
+			action[k] = str(action[k]) if action.get(k) is StringName else ""
+	for k in SHAPED_FIELDS:
+		if action.has(k) and typeof(action[k]) != SHAPED_FIELDS[k]:
+			# Числа из JSON приходят float — их оставляем целыми.
+			if SHAPED_FIELDS[k] == TYPE_INT and action[k] is float:
+				action[k] = int(action[k])
+			else:
+				action.erase(k)
+	# Числа баланса — с поправками уровня сложности этой кампании.
+	var content := Difficulty.of(raw_content, state)
 	if state.ending != null:
 		return _reject(state, "Операция завершена")
 	var s: Dictionary = state.duplicate(true)
@@ -168,8 +199,9 @@ static func dispatch(state: Dictionary, content: Dictionary, action: Dictionary)
 			if not Meeting.is_exit(action.op_id) and s.planned_ops.filter(func(id): return not Meeting.is_exit(id)).size() >= int(content.balance.ops.per_week):
 				return _reject(state, "На неделю можно подготовить не больше %d выходов" % content.balance.ops.per_week)
 			var expense := int(content.balance.finance.op_expense_usd)
-			if int(s.fund_usd) < expense:
-				return _reject(state, "В валютных средствах нет %d долларов на оперативные расходы" % expense)
+			var ferr := cost_error(s, content, -expense)
+			if ferr != "":
+				return _reject(state, ferr)
 			var route: Array = action.get("route", [])
 			if not MapGeo.analyze_route(content, route).blocking.is_empty():
 				return _reject(state, "Проверочный маршрут — это три разные бытовые точки на карте")
@@ -302,6 +334,10 @@ static func dispatch(state: Dictionary, content: Dictionary, action: Dictionary)
 				_emit(ctx, {"type": "analysis_approved", "target_id": action.target_id})
 			else:
 				_emit(ctx, {"type": "analysis_rejected", "target_id": action.target_id, "wrong": 3 - right})
+				# Центр возвращает заключение на доработку — цена видна у кнопки.
+				var ab: Dictionary = analysis_costs(content)
+				_add_trust(ctx, int(ab.rejected_trust), "analysis_rejected")
+				_add_risk(ctx, "moscow_pressure", int(ab.rejected_pressure), "analysis_rejected")
 
 		"use_hint":
 			if not s.targets.has(action.target_id) or not s.targets[action.target_id].unlocked:
@@ -311,6 +347,8 @@ static func dispatch(state: Dictionary, content: Dictionary, action: Dictionary)
 				return _reject(state, "Подсказок больше нет")
 			an.hint_level += 1
 			s.analysis[action.target_id] = an
+			if an.hint_level == 3:
+				_add_trust(ctx, int(analysis_costs(content).answer_hint_trust), "hint_answer")
 			_emit(ctx, {"type": "hint_used", "target_id": action.target_id, "level": an.hint_level})
 
 		"start_meeting":
@@ -346,7 +384,7 @@ static func dispatch(state: Dictionary, content: Dictionary, action: Dictionary)
 			if clue_id != "" and not Meeting.available_trumps(s, content, s.meeting).any(func(t): return t.clue_id == clue_id):
 				return _reject(state, "Эти сведения сейчас не предъявить: они должны быть приобщены к делу и ещё не использованы")
 			s.meeting = Meeting.apply_turn(d, s.meeting, action.tone, clue_id, Meeting.is_coercive(content, s.meeting.target_id, action.tone, clue_id))
-			if s.meeting.anxiety >= Meeting.max_anxiety(d):
+			if s.meeting.anxiety >= Meeting.max_anxiety(d) or Meeting.talked_out(d, s.meeting):
 				_finish_meeting(ctx, "failed")
 
 		"meeting_offer":
@@ -388,6 +426,9 @@ static func dispatch(state: Dictionary, content: Dictionary, action: Dictionary)
 			var o := Decisions.option(d, action.get("option_id", ""))
 			if o.is_empty():
 				return _reject(state, "Выберите один из вариантов")
+			var derr := cost_error(s, content, int(o.effects.get("fund_usd", 0)))
+			if derr != "":
+				return _reject(state, derr)
 			_decide(ctx, d, o)
 
 		"reply_letter":
@@ -641,6 +682,11 @@ static func _add_risk(ctx: Dictionary, risk: String, delta: int, reason: String)
 	_emit(ctx, {"type": "risk_changed", "risk": risk, "from": from, "to": to, "reason": reason})
 	if risk == "treasury" and to >= 100:
 		_set_flag(ctx, "treasury_audit")
+
+
+## Цена ошибки на доске мотивов: отклонённое заключение и подсказка-ответ (balance.analysis).
+static func analysis_costs(content: Dictionary) -> Dictionary:
+	return content.balance.get("analysis", {"rejected_trust": 0, "rejected_pressure": 0, "answer_hint_trust": 0})
 
 
 static func _add_trust(ctx: Dictionary, delta: int, reason: String) -> void:
@@ -981,6 +1027,22 @@ static func _check_goal(ctx: Dictionary) -> void:
 			return
 
 
+## Свободные валютные средства: остаток за вычетом оперативных расходов на подготовленные выходы
+## (их спишут вечером, поэтому тратить эти деньги на другое нельзя).
+static func free_fund(s: Dictionary, content: Dictionary) -> int:
+	return int(s.fund_usd) - s.planned_ops.size() * int(content.balance.finance.op_expense_usd)
+
+
+## Ошибка, если расход (отрицательное изменение фонда) больше свободных средств; "" — денег хватает.
+static func cost_error(s: Dictionary, content: Dictionary, fund_delta: int) -> String:
+	if fund_delta >= 0 or -fund_delta <= free_fund(s, content):
+		return ""
+	var free := maxi(0, free_fund(s, content))
+	if s.planned_ops.is_empty():
+		return "Не хватает валютных средств: нужно %d долларов, в наличии %d" % [-fund_delta, free]
+	return "Не хватает валютных средств: нужно %d долларов, свободно %d — остальное отложено на подготовленные выходы" % [-fund_delta, free]
+
+
 static func _change_fund(ctx: Dictionary, delta: int, reason: String, ref := "") -> void:
 	if delta == 0:
 		return
@@ -1167,12 +1229,10 @@ static func _end_week(ctx: Dictionary, report: String, request := "") -> void:
 	if finish:
 		_add_risk(ctx, "moscow_pressure", mp.act_goal_reached, "act_goal_reached")
 		_emit(ctx, {"type": "act_completed", "act": s.act})
-	elif s.goal_reached:
-		pass
-	elif not act.is_empty() and s.week > Cipher.act_deadline(s, content):
-		_add_risk(ctx, "moscow_pressure", mp.per_week_overdue, "act_overdue")
-	elif not act.is_empty() and s.week - act.weeks.from + 1 > int(mp.grace_weeks):
-		_add_risk(ctx, "moscow_pressure", mp.per_week_without_goal, "no_progress")
+	else:
+		var gp := goal_pressure(s, content)
+		if gp.d != 0:
+			_add_risk(ctx, "moscow_pressure", gp.d, gp.kind)
 
 	_agents_night(ctx)
 	_add_risk(ctx, "sog_heat", Decisions.weekly_sog(s, content), "operational_game")
@@ -1517,11 +1577,47 @@ static func clue_by_id(content: Dictionary, id: String) -> Dictionary:
 	return {}
 
 
+## Указатель документов по id: строится заново, когда меняется сам список (другой контент,
+## уровень сложности или тест, дописавший документ). Линейный поиск на каждый вызов к пятой
+## фазе стоил миллисекунды на одну перестройку «Входящих».
+static var _cable_src = null
+static var _cable_n := -1
+static var _cable_idx := {}
+
+
+## Давление Центра за невыполненную задачу фазы этой ночью (то же число — в предпросмотре доклада):
+## kind — act_overdue (срок вышел), no_progress (льготные недели прошли) или "" (Центр не торопит);
+## since — первая неделя, с которой Центр ждёт результата. Льготные недели — balance.moscow_pressure.grace_weeks
+## плюс grace_extra_weeks фазы: пока задача по сюжету ещё недостижима (полиграф, отъезд), Центр не торопит.
+static func goal_pressure(s: Dictionary, content: Dictionary) -> Dictionary:
+	var act := current_act_def(s, content)
+	var mp: Dictionary = content.balance.moscow_pressure
+	var out := {"d": 0, "kind": "", "since": 0}
+	if act.is_empty() or s.goal_reached:
+		return out
+	out.since = int(act.weeks.from) + int(mp.grace_weeks) + int(act.get("grace_extra_weeks", 0))
+	if s.week > Cipher.act_deadline(s, content):
+		out.d = int(mp.per_week_overdue)
+		out.kind = "act_overdue"
+	elif s.week >= out.since:
+		out.d = int(mp.per_week_without_goal)
+		out.kind = "no_progress"
+	return out
+
+
 static func cable_by_id(content: Dictionary, id: String) -> Dictionary:
-	for c in content.cables:
-		if c.cable_id == id:
-			return c
-	return {}
+	var list: Array = content.cables
+	if not is_same(list, _cable_src) or list.size() != _cable_n:
+		_cable_src = list
+		_cable_n = list.size()
+		_cable_idx = {}
+		for c in list:
+			_cable_idx[c.cable_id] = c
+	var c: Dictionary = _cable_idx.get(id, {})
+	if not c.is_empty() and c.cable_id != id:  # документ переименовали на месте — пересобрать
+		_cable_src = null
+		return cable_by_id(content, id)
+	return c
 
 
 static func _op_title(content: Dictionary, id: String) -> String:

@@ -107,6 +107,7 @@
         "to": 46
       },
       "start_date": "1985-10-07",
+      "grace_extra_weeks": 11,
       "days_per_week": 14,
       "goal": {
         "recruit_any_of": [
@@ -196,6 +197,7 @@
         "to": 58
       },
       "start_date": "1986-05-19",
+      "grace_extra_weeks": 5,
       "fund_usd": 10000,
       "goal": {
         "recruit_any_of": [

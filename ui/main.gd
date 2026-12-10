@@ -6,6 +6,7 @@ extends Control
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	theme = Style.scroll_theme()
 	Game.changed.connect(_render)
 	_render()
 

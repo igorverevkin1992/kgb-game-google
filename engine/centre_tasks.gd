@@ -76,7 +76,17 @@ static func answer_error(s: Dictionary, content: Dictionary, task_id: String, an
 		var a: String = answers.get(q.q_id, "")
 		if not options(s, content, q).any(func(o): return o.id == a):
 			return "Ответьте на все пункты задания"
-	return ""
+	return Campaign.cost_error(s, content, fund_cost(t, answers))
+
+
+## Изменение фонда от выбранных предложений (отрицательное — расход).
+static func fund_cost(t: Dictionary, answers: Dictionary) -> int:
+	var n := 0
+	for q in t.questions:
+		for o in q.get("options", []):
+			if o.id == answers.get(q.q_id, "") and o.has("effects"):
+				n += int(o.effects.get("fund_usd", 0))
+	return n
 
 
 ## Последствия ответа (без изменения состояния) — для предпросмотра и для движка:

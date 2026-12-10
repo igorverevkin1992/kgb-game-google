@@ -23,7 +23,25 @@ static func is_open(s: Dictionary, entry: Dictionary) -> bool:
 	if u.begins_with("ending:"):
 		var want := u.trim_prefix("ending:")
 		return s.ending == want or (want == "campaign_complete" and Endings.is_final(s.ending))
-	return s.log.any(func(x): return x.event.type == u)
+	return _event_types(s).has(u)
+
+
+## Виды событий журнала (тип → true): кэш на один журнал, пока он не вырос. Архив проверяет
+## десятки листов, а журнал к пятой фазе — больше тысячи записей.
+static var _log_src = null
+static var _log_n := -1
+static var _log_types := {}
+
+
+static func _event_types(s: Dictionary) -> Dictionary:
+	var events: Array = s.log
+	if not is_same(events, _log_src) or events.size() != _log_n:
+		_log_src = events
+		_log_n = events.size()
+		_log_types = {}
+		for x in events:
+			_log_types[x.event.type] = true
+	return _log_types
 
 
 ## Страницы документального эпилога для этой концовки (по порядку в файле).

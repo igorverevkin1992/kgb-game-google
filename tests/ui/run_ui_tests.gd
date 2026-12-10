@@ -26,7 +26,10 @@ func _ready() -> void:
 				continue
 			var t: UiTest = script.new()
 			t.setup(get_tree(), main)
+			T.missing.clear()
 			await t.call(m)
+			if not T.missing.is_empty():
+				t.failures.append("нет строк в i18n/ru.json: %s" % ", ".join(T.missing.keys()))
 			if t.failures.is_empty():
 				passed += 1
 				print("  ✓ %s · %s" % [f.trim_suffix(".gd"), m])

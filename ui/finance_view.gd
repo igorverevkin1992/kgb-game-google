@@ -63,7 +63,7 @@ static func _left(s: Dictionary) -> Control:
 		var what := Style.para("%s · %s" % [T.t("calendar.week", {"week": x.week}), _reason(e)], LEFT_W - 190, Style.mono(), 13, Style.INK)
 		row.add_child(what)
 		var d: int = int(e.to) - int(e.from)
-		var amt := Style.label(("+" if d > 0 else "-") + Fmt.thousands(absi(d)), Style.mono(), 13, Color("#2f6b2a") if d > 0 else Style.STAMP_RED)
+		var amt := Style.label(("+" if d > 0 else Fmt.MINUS) + Fmt.thousands(absi(d)), Style.mono(), 13, Color("#2f6b2a") if d > 0 else Style.STAMP_RED)
 		amt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		amt.custom_minimum_size.x = 110
 		row.add_child(amt)
@@ -104,19 +104,30 @@ static func _rules(s: Dictionary) -> Control:
 	p.name = "rules"
 	var v := Style.vbox(6)
 	v.add_child(Style.label(T.t("finance.rules").to_upper(), Style.form(true), 15, Style.INK))
-	var parts: PackedStringArray = String(b.mlca_date).split("-")
-	var mlca := Fmt.date({"year": int(parts[0]), "month": int(parts[1]), "day": int(parts[2])})
+	var mlca := _date(String(b.mlca_date))
 	var lines := [T.t("finance.rule.bsa", {"usd": Fmt.usd(int(b.ctr_threshold_usd))})]
 	if Finance.mlca_in_force(s, Game.content):
 		lines.append(T.t("finance.rule.mlcaNow", {"date": mlca}))
 	else:
-		lines.append(T.t("finance.rule.splitOk"))
+		var watch: String = b.get("structuring_watch_date", "")
+		var wn := {"date": _date(watch), "n": int(b.get("structuring_watch_treasury", 0))}
+		if watch != "" and Finance.watch_in_force(s, Game.content):
+			lines.append(T.t("finance.rule.watchNow", wn))
+		else:
+			lines.append(T.t("finance.rule.splitOk"))
+			if watch != "":
+				lines.append(T.t("finance.rule.watchAhead", wn))
 		lines.append(T.t("finance.rule.mlcaAhead", {"date": mlca}))
 	lines.append(T.t("finance.rule.escrow", {"n": b.escrow_min_loyalty}))
 	for l in lines:
 		v.add_child(Style.para("— " + l, LEFT_W - 36, Style.mono(), 12, Style.INK))
 	p.add_child(v)
 	return p
+
+
+static func _date(iso: String) -> String:
+	var parts: PackedStringArray = iso.split("-")
+	return Fmt.date({"year": int(parts[0]), "month": int(parts[1]), "day": int(parts[2])}) if parts.size() == 3 else iso
 
 
 # ——— Агенты и транш ———
@@ -133,7 +144,7 @@ static func _agents(s: Dictionary) -> Control:
 		return v
 	var cur: String = Game.finance_agent if ids.has(Game.finance_agent) else ids[0]
 	if ids.size() > 1:
-		var tabs := Style.hbox(8)
+		var tabs := Style.flow(8)
 		for id in ids:
 			var on: bool = id == cur
 			var b := Style.button(T.loc(Campaign.target_by_id(c, id).name), "agent-tab-" + id, Style.INK if on else Style.PAPER, Style.PAPER if on else Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 14)
@@ -178,7 +189,7 @@ static func _agent_card(s: Dictionary, id: String) -> Control:
 		v.add_child(Style.para(T.t("finance.spending", {"n": spend}), RIGHT_W - 36, Style.mono(), 13, Color(Style.INK, 0.8)))
 	if int(ag.lifestyle) > 0 and int(ag.get("restrained_week", 0)) != int(s.week) and not s.targets[id].lost:
 		var lb: Dictionary = c.balance.list
-		var rb := Style.paper_button(T.t("finance.restrain", {"d1": lb.restrain_lifestyle, "d2": lb.restrain_loyalty}), "restrain-" + id)
+		var rb := Style.paper_button(T.t("finance.restrain", {"d1": Fmt.signed(int(lb.restrain_lifestyle)), "d2": Fmt.signed(int(lb.restrain_loyalty))}), "restrain-" + id)
 		rb.pressed.connect(Game.dispatch.bind({"type": "restrain_agent", "target_id": id}))
 		v.add_child(rb)
 	p.add_child(v)
@@ -204,13 +215,12 @@ static func _calculator(s: Dictionary, id: String) -> Control:
 	p.name = "calculator"
 	var v := Style.vbox(8)
 	v.add_child(Style.label(T.t("finance.tranche").to_upper(), Style.form(true), 16, Style.PAPER))
-	var amount := Style.hbox(8)
 	var al := Style.label(T.t("finance.amount", {"usd": Fmt.usd(int(f.amount))}), Style.mono(), 16, Style.PAPER)
 	al.name = "tranche-amount"
-	al.custom_minimum_size.x = 300
-	amount.add_child(al)
+	v.add_child(al)
+	var amount := Style.flow(8)
 	for step in [-1000, -100, 100, 1000]:
-		var sb := Style.button(("+" if step > 0 else "-") + Fmt.thousands(absi(step)), "amount-%s%d" % ["p" if step > 0 else "m", absi(step)], Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.5), 13)
+		var sb := Style.button(("+" if step > 0 else Fmt.MINUS) + Fmt.thousands(absi(step)), "amount-%s%d" % ["p" if step > 0 else "m", absi(step)], Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.5), 13)
 		sb.pressed.connect(Game.set_finance_form.bind(id, "amount", maxi(0, int(f.amount) + step)))
 		amount.add_child(sb)
 	var left := Finance.promise_left(s, c, id)
@@ -219,7 +229,7 @@ static func _calculator(s: Dictionary, id: String) -> Control:
 		rb.pressed.connect(Game.set_finance_form.bind(id, "amount", left))
 		amount.add_child(rb)
 	v.add_child(amount)
-	var inst := Style.hbox(8)
+	var inst: Container = Style.flow(8)
 	for i in Finance.INSTRUMENTS:
 		if i == "legend" and not Finance.legend_available(s, c):
 			continue  # перевод «наследства» — только через агента с банковским контуром
@@ -228,7 +238,7 @@ static func _calculator(s: Dictionary, id: String) -> Control:
 		b.pressed.connect(Game.set_finance_form.bind(id, "instrument", i))
 		inst.add_child(b)
 	v.add_child(inst)
-	inst = Style.hbox(8)
+	inst = Style.flow(8)
 	if f.instrument == "cash":
 		inst.add_child(Style.label(T.t("finance.parts"), Style.form(), 14, Color(Style.PAPER, 0.8)))
 		for n in range(1, int(c.balance.finance.max_parts) + 1):
@@ -250,19 +260,26 @@ static func _calculator(s: Dictionary, id: String) -> Control:
 			if part.ctr:
 				line += " — " + T.t("finance.ctr")
 			if part.structuring:
-				line += " — " + T.t("finance.structuring")
-			pv.add_child(Style.label(line, Style.mono(), 13, Color("#e2826f") if part.ctr or part.structuring else Style.PAPER))
+				line += " — " + T.t("finance.structuringWatch" if part.get("watch", false) else "finance.structuring")
+			pv.add_child(Style.para(line, RIGHT_W - 32, Style.mono(), 13, Color("#e2826f") if part.ctr or part.structuring else Style.PAPER))
 		var tot: Dictionary = plan.total
 		pv.add_child(Style.para(T.t("finance.total", {
-			"trace": DialogView._signed(int(tot.treasury)), "life": DialogView._signed(int(tot.lifestyle)), "loyal": DialogView._signed(int(tot.loyalty))}),
+			"trace": Fmt.signed(int(tot.treasury)), "life": Fmt.signed(int(tot.lifestyle)), "loyal": Fmt.signed(int(tot.loyalty))}),
 			RIGHT_W - 32, Style.mono(), 13, Color(Style.PAPER, 0.85)))
 		if tot.ctr == 0 and f.instrument == "cash":
-			pv.add_child(Style.label(T.t("finance.noCtr"), Style.mono(), 13, Color("#a9c89c")))
+			pv.add_child(Style.para(T.t("finance.noCtr"), RIGHT_W - 32, Style.mono(), 13, Color("#a9c89c")))
+		# Сколько останется на выходы в город: без этого игрок может истратить всё на транш.
+		var rest := Campaign.free_fund(s, c) - int(f.amount)
+		var expense := int(c.balance.finance.op_expense_usd)
+		var lo := Style.para(T.t("finance.leftover", {"left": Fmt.usd(rest), "usd": Fmt.usd(expense)}), RIGHT_W - 32, Style.mono(), 13,
+			Color("#e2826f") if rest < expense * int(c.balance.ops.per_week) else Color(Style.PAPER, 0.85))
+		lo.name = "tranche-leftover"
+		pv.add_child(lo)
 	v.add_child(pv)
 	var send := Style.button(T.t("finance.send"), "tranche-send", Style.PAPER, Color("#3d5a32"), Color(Style.PAPER, 0.6), 15)
 	send.disabled = plan.error != "" or not ["day", "evening"].has(s.phase)
 	send.pressed.connect(Game.send_tranche.bind(id))
-	var row := Style.hbox(12)
+	var row := Style.flow(12)
 	row.add_child(send)
 	if not ["day", "evening"].has(s.phase):
 		row.add_child(Style.label(T.t("finance.whenPay"), Style.mono(), 13, Color(Style.PAPER, 0.7)))

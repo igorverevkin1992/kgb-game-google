@@ -54,7 +54,7 @@ static func consequences(cable: Dictionary) -> Control:
 					scope += ", " + T.t("sdr.time." + sit.time)
 				var n := int(sit.sog_heat)
 				var key := "doc.after.situation" if it.active else "doc.after.situationOver"
-				var l := Style.para(T.t(key, {"note": T.loc(sit.note), "heat": ("+%d" % n) if n > 0 else str(n), "scope": scope, "until": it.until}),
+				var l := Style.para(T.t(key, {"note": T.loc(sit.note), "heat": Fmt.signed(n), "scope": scope, "until": it.until}),
 					w, Style.mono(), 14, Color("#f2b994") if n > 0 else Color("#b9d99a"))
 				l.name = "after-situation"
 				v.add_child(l)
@@ -111,8 +111,12 @@ static func resolution_block(cable: Dictionary, w: float) -> Control:
 			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			b.custom_minimum_size.x = w
 			b.pressed.connect(Game.dispatch.bind({"type": "resolve_document", "cable_id": cable.cable_id, "option_id": o.option_id}))
+			var cost := Campaign.cost_error(s, Game.content, int(o.effects.get("fund_usd", 0)))
+			b.disabled = cost != ""
 			v.add_child(b)
 			v.add_child(Style.para("%s %s" % [T.loc(o.outcome), DecisionView.effects_text(o.effects)], w, Style.mono(), 13, Color(Style.PAPER, 0.9)))
+			if cost != "":
+				v.add_child(Style.para(cost, w, Style.mono(), 13, Color("#e2a27f")))
 	elif done == Paperwork.SILENCE:
 		var sil = cable.resolution.get("silence")
 		var l := Style.para(T.t("doc.resolution.silence", {"what": T.loc(sil.outcome) if sil != null else ""}), w, Style.mono(), 14, Color("#f2b994"))
@@ -225,7 +229,10 @@ static func _form(cable: Dictionary) -> Control:
 	v.add_child(intuition(cable, w - 136, Color(Style.INK, 0.6)))
 	var stamp_row := Style.hbox()
 	stamp_row.alignment = BoxContainer.ALIGNMENT_END
-	var st := Style.stamp(T.t("doc.stamp"), Color(0.18, 0.29, 0.55, 0.8), 15, -7)
+	# «Учтено» — когда все сведения из документа сняты; пока нет — «К разбору» (красный).
+	var pending := not Campaign.untaken_chunks(Game.state, Game.content, cable.cable_id).is_empty()
+	var st := Style.stamp(T.t("doc.stampPending" if pending else "doc.stamp"), Color(0.6, 0.16, 0.12, 0.8) if pending else Color(0.18, 0.29, 0.55, 0.8), 15, -7)
+	st.name = "doc-stamp"
 	stamp_row.add_child(st)
 	v.add_child(stamp_row)
 	p.add_child(v)
@@ -307,7 +314,7 @@ static func reply_block(cable: Dictionary) -> Control:
 	if done == "":
 		v.add_child(Style.para(T.t("family.due", {"week": Family.due_week(Game.state, c, cable), "n": absi(int(Family.cfg(c).no_reply))}), 640, Style.mono(), 13, Color(Style.PAPER, 0.75)))
 		for o in cable.reply.options:
-			var fx := T.t("family.fx", {"d": ("+%d" % int(o.family)) if int(o.family) > 0 else str(int(o.family))})
+			var fx := T.t("family.fx", {"d": Fmt.signed(int(o.family))})
 			if int(o.get("centre_trust", 0)) != 0:
 				fx += T.t("family.fxTrust", {"d": int(o.centre_trust)})
 			var b := Style.button("%s — %s" % [T.loc(o.label), fx], "reply-" + o.option_id, Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 14)

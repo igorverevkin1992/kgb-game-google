@@ -150,7 +150,17 @@ static func conversation_error(s: Dictionary, content: Dictionary, dialog_id: St
 		return "Разговоры — в среду или пятницу"
 	if s.tapes.any(func(t): return t.dialog_id == dialog_id and t.week == s.week):
 		return "Этот разговор уже был на этой неделе — вернитесь к нему позже"
-	return ""
+	return Campaign.cost_error(s, content, fund_cost(d))
+
+
+## Наибольший расход валютных средств по итогам разговора (0 — без расходов).
+static func fund_cost(d: Dictionary) -> int:
+	var n := 0
+	for k in ["success", "failure"]:
+		var fx = d.get(k)
+		if fx is Dictionary:
+			n = mini(n, int(fx.get("fund_usd", 0)))
+	return n
 
 
 static func _requires_met(s: Dictionary, d: Dictionary) -> bool:
@@ -339,6 +349,12 @@ static func topics_left(d: Dictionary, m: Dictionary) -> bool:
 
 static func can_offer(d: Dictionary, m: Dictionary) -> bool:
 	return m.rapport >= int(d.offer_rapport)
+
+
+## Разговор или встреча на связи исчерпали темы, а «Контакт» ниже порога: договориться не
+## вышло — это неудача (ветка failure). Вербовочную беседу в таком случае можно только прервать.
+static func talked_out(d: Dictionary, m: Dictionary) -> bool:
+	return is_agreement(d) and not topics_left(d, m) and not can_offer(d, m)
 
 
 # ——— Тексты стенограммы ———

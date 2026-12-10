@@ -186,6 +186,11 @@ static func report_effects(s: Dictionary, content: Dictionary, report: String) -
 			out.overdue_tasks += 1
 			out.trust -= int(b.tasks.overdue_trust)
 			out.pressure += int(b.tasks.overdue_pressure)
+	# Задача фазы не выполнена — давление этой ночью (отдельной строкой: от доклада не зависит).
+	var gp := Campaign.goal_pressure(s, content)
+	out.goal_pressure = gp.d
+	out.goal_kind = gp.kind
+	out.goal_since = gp.since
 	var every := int(b.lies.check_every_weeks)
 	out.check_week = int(ceil(float(s.week) / every)) * every
 	return out

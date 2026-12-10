@@ -133,10 +133,12 @@ static func _meeting(s: Dictionary) -> Control:
 		v.add_child(stakes)
 	var topics := Meeting.topics_left(d, m)
 	var trumps := Meeting.available_trumps(s, c, m)
-	# Много сведений из дела — стенограмма короче, чтобы тоны и кнопки остались на экране.
-	var shown_trumps: int = trumps.size() if topics else 0
-	var base_h := 200 if Meeting.is_agreement(d) else 220
-	v.add_child(_transcript(d, m.lines, maxi(130, base_h - maxi(0, shown_trumps - 2) * 22), -1))
+	# Стенограмма занимает всё место, которое остаётся под кнопками тонов и козырями (колонка —
+	# во всю высоту прокрутки встречи); при крупном тексте и многих козырях — не меньше 130 точек.
+	v.custom_minimum_size.y = H - 4
+	var script_box := _transcript(d, m.lines, 130, -1)
+	script_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(script_box)
 
 	if topics and not trumps.is_empty():
 		v.add_child(Style.label(T.t("dialog.trumps"), Style.form(true), 14, Color(Style.PAPER, 0.85)))
@@ -273,7 +275,7 @@ static func _line(d: Dictionary, line: Dictionary, sec: int, current: bool) -> C
 			col.add_child(Style.label(T.loc(Meeting.person_name(Game.content, d)).to_upper(), Style.form(true), 12, Style.STAMP_RED))
 			col.add_child(_rich(d, line, w))
 			if line.has("dr"):
-				var fx := Style.label(T.t("dialog.fx", {"r": _signed(line.dr), "a": _signed(line.da)}) + ("" if not line.has("ready") else ("  ·  " + T.t("dialog.trumpOk" if line.ready else "dialog.trumpEarly"))),
+				var fx := Style.label(T.t("dialog.fx", {"r": Fmt.signed(line.dr), "a": Fmt.signed(line.da)}) + ("" if not line.has("ready") else ("  ·  " + T.t("dialog.trumpOk" if line.ready else "dialog.trumpEarly"))),
 					Style.form(), 12, Color(Style.INK, 0.6))
 				col.add_child(fx)
 	row.add_child(col)
@@ -422,8 +424,14 @@ static func _candidates(s: Dictionary) -> Control:
 		var cv := Style.vbox(4)
 		var cb := Style.button(T.t("dialog.converse"), "converse-" + d.dialog_id, Style.PAPER, Color("#3d5a32"), Color(Style.PAPER, 0.6), 15)
 		cb.pressed.connect(Game.start_meeting.bind("", d.dialog_id))
+		var cerr := Meeting.conversation_error(s, c, d.dialog_id)
+		cb.disabled = cerr != ""
 		cv.add_child(cb)
 		cv.add_child(Style.para(_stakes(d), 400, Style.mono(), 14, Style.PAPER))
+		if cerr != "":
+			var ce := Style.para(cerr, 400, Style.mono(), 13, Color("#e2a27f"))
+			ce.name = "conversation-error-" + d.dialog_id
+			cv.add_child(ce)
 		crow.add_child(cv)
 		cp.add_child(crow)
 		v.add_child(cp)
@@ -473,9 +481,6 @@ static func _candidates(s: Dictionary) -> Control:
 	scroll.add_child(v)
 	return scroll
 
-
-static func _signed(n: int) -> String:
-	return ("+%d" % n) if n > 0 else str(n)
 
 
 ## Встреча на связи с агентом: ближайшая по порядку — кнопка или причина, почему нельзя.
@@ -535,27 +540,27 @@ static func _stakes(d: Dictionary) -> String:
 	var parts: Array = []
 	var ok: Dictionary = d.get("success", {})
 	if int(ok.get("loyalty", 0)) != 0:
-		parts.append(T.t("dialog.stake.loyalty", {"n": _signed(int(ok.loyalty))}))
+		parts.append(T.t("dialog.stake.loyalty", {"n": Fmt.signed(int(ok.loyalty))}))
 	if int(ok.get("lifestyle", 0)) != 0:
-		parts.append(T.t("dialog.stake.lifestyle", {"n": _signed(int(ok.lifestyle))}))
+		parts.append(T.t("dialog.stake.lifestyle", {"n": Fmt.signed(int(ok.lifestyle))}))
 	if not ok.get("clue_ids", []).is_empty():
 		parts.append(T.t("dialog.stake.reports", {"n": ok.clue_ids.size()}))
 	if int(ok.get("polygraph_slots", 0)) > 0:
 		parts.append(T.t("dialog.stake.polygraph", {"n": ok.polygraph_slots}))
 	if int(ok.get("sog_heat", 0)) != 0:
-		parts.append(T.t("dialog.stake.sog", {"n": _signed(int(ok.sog_heat))}))
+		parts.append(T.t("dialog.stake.sog", {"n": Fmt.signed(int(ok.sog_heat))}))
 	if int(ok.get("mole_hunt", 0)) != 0:
-		parts.append(T.t("dialog.stake.mole", {"n": _signed(int(ok.mole_hunt))}))
+		parts.append(T.t("dialog.stake.mole", {"n": Fmt.signed(int(ok.mole_hunt))}))
 	if int(ok.get("centre_trust", 0)) != 0:
-		parts.append(T.t("dialog.stake.trust", {"n": _signed(int(ok.centre_trust))}))
+		parts.append(T.t("dialog.stake.trust", {"n": Fmt.signed(int(ok.centre_trust))}))
 	if int(ok.get("moscow_pressure", 0)) != 0:
-		parts.append(T.t("dialog.stake.pressure", {"n": _signed(int(ok.moscow_pressure))}))
+		parts.append(T.t("dialog.stake.pressure", {"n": Fmt.signed(int(ok.moscow_pressure))}))
 	if Meeting.is_conversation(d):
 		if parts.is_empty():
 			return T.t("dialog.stakesTalkPlain", {"n": d.offer_rapport})
 		return T.t("dialog.stakesTalk", {"n": d.offer_rapport, "ok": ", ".join(parts)})
 	var fail = d.get("failure")
-	return T.t("dialog.stakes", {"ok": ", ".join(parts), "fail": _signed(int(fail.loyalty)) if fail != null else "0",
+	return T.t("dialog.stakes", {"ok": ", ".join(parts), "fail": Fmt.signed(int(fail.loyalty)) if fail != null else "0",
 		"sog": Game.content.balance.meeting.get("handling_sog_heat", 2), "n": d.offer_rapport})
 
 

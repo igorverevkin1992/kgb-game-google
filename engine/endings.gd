@@ -55,3 +55,29 @@ static func notes(s: Dictionary) -> Array:
 
 static func is_final(ending) -> bool:
 	return ending != null and FINAL.has(ending)
+
+
+## Ранние концовки (без скрытых чисел): какая шкала дошла до предела и сколько она набрала за
+## последние недели — или срыв срока фазы. {kind: "risk", risk, value, limit, recent, weeks} либо
+## {kind: "overdue", deadline, after}; для остальных концовок — {}.
+const EARLY := {"persona_non_grata": "sog_heat", "recalled": "moscow_pressure", "mole_arrested": "mole_hunt"}
+const RECENT_WEEKS := 4
+
+
+static func cause(s: Dictionary, content: Dictionary) -> Dictionary:
+	var e = s.get("ending")
+	if e == null or not EARLY.has(e):
+		return {}
+	var risk: String = EARLY[e]
+	if int(s.risks[risk]) < 100:
+		# Отзыв без давления на пределе — задача фазы сорвана окончательно.
+		if e != "recalled":
+			return {}
+		return {"kind": "overdue", "deadline": Cipher.act_deadline(s, content),
+			"after": int(content.balance.moscow_pressure.get("recall_after_overdue_weeks", 8))}
+	var recent := 0
+	for x in s.get("log", []):
+		var ev: Dictionary = x.event
+		if ev.type == "risk_changed" and ev.risk == risk and int(x.week) > int(s.week) - RECENT_WEEKS:
+			recent += maxi(0, int(ev.to) - int(ev.from))
+	return {"kind": "risk", "risk": risk, "value": int(s.risks[risk]), "limit": 100, "recent": recent, "weeks": RECENT_WEEKS}

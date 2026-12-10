@@ -88,6 +88,26 @@ func test_hints_three_levels() -> void:
 	has_text(Campaign.dispatch(s, H.content(), {"type": "use_hint", "target_id": VARGAS}).error, "больше нет")
 
 
+func test_mistakes_cost_trust() -> void:
+	# Ошибочное заключение и подсказка-ответ стоят Доверия Центра (balance.analysis); первые две подсказки бесплатны.
+	var s := _week3_evening()
+	var ab: Dictionary = Campaign.analysis_costs(H.content())
+	ok(int(ab.rejected_trust) < 0 and int(ab.answer_hint_trust) < 0, "цена ошибки задана")
+	for clue in ["clue_calloway_post_review", "clue_calloway_bar_regulars", "clue_calloway_vgu_profile"]:
+		s = _pin(s, clue, CALLOWAY, "ego").state
+	var trust := int(s.centre_trust)
+	var pressure := int(s.risks.moscow_pressure)
+	s = Campaign.dispatch(s, H.content(), {"type": "submit_analysis", "target_id": CALLOWAY, "axis": "money", "access": "wine_imports", "channel": "true_flag"}).state
+	eq(int(s.centre_trust), trust + int(ab.rejected_trust), "отклонённое заключение — минус Доверие")
+	eq(int(s.risks.moscow_pressure), pressure + int(ab.rejected_pressure), "и давление Центра")
+	trust = int(s.centre_trust)
+	for i in 2:
+		s = Campaign.dispatch(s, H.content(), {"type": "use_hint", "target_id": VARGAS}).state
+	eq(int(s.centre_trust), trust, "намёк и документ — без цены")
+	s = Campaign.dispatch(s, H.content(), {"type": "use_hint", "target_id": VARGAS}).state
+	eq(int(s.centre_trust), trust + int(ab.answer_hint_trust), "подсказка-ответ — минус Доверие")
+
+
 func test_validator_chunk_must_be_in_document() -> void:
 	var e := H.entries()
 	H.clue(e, "clue_vargas_clinic_debt").chunk = "фразы, которой нет в документе"

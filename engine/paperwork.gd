@@ -128,19 +128,38 @@ static func resolve_error(s: Dictionary, content: Dictionary, cable_id: String, 
 		return "Этот документ не требует резолюции"
 	if s.get("resolutions", {}).has(cable_id):
 		return "Резолюция уже наложена"
-	if option(cab, option_id).is_empty():
+	var o := option(cab, option_id)
+	if o.is_empty():
 		return "Выберите один из вариантов резолюции"
-	return ""
+	return Campaign.cost_error(s, content, int(o.get("effects", {}).get("fund_usd", 0)))
 
 
 # ——— Что следует из документа ———
 
 ## Всё, что игрок может сделать с документом или что документ меняет в игре:
 ## [{kind, ...}]. Пусто — документ «для сведения».
+## Документы, из которых снимают сведения (cable_id → true): строится заново при смене списка улик.
+static var _src_clues = null
+static var _src_n := -1
+static var _src_idx := {}
+
+
+static func _clue_sources(content: Dictionary) -> Dictionary:
+	var list: Array = content.clues
+	if not is_same(list, _src_clues) or list.size() != _src_n:
+		_src_clues = list
+		_src_n = list.size()
+		_src_idx = {}
+		for c in list:
+			if c.source.channel == "document":
+				_src_idx[c.source.from] = true
+	return _src_idx
+
+
 static func purpose(s: Dictionary, content: Dictionary, cab: Dictionary) -> Array:
 	var out: Array = []
 	var id: String = cab.cable_id
-	if content.clues.any(func(c): return c.source.channel == "document" and c.source.from == id):
+	if _clue_sources(content).has(id):
 		out.append({"kind": "clues"})
 	if cab.get("resolution") != null:
 		out.append({"kind": "resolution", "done": s.get("resolutions", {}).has(id)})
@@ -191,9 +210,16 @@ static func act_of_week(content: Dictionary, week: int) -> int:
 
 ## Когда документ поступил в резидентуру: {date, hour, minute, key} — понедельник недели прихода,
 ## время — постоянное для документа (по его id) в окне его вида. key — для сортировки.
-static func received(s: Dictionary, content: Dictionary, cab: Dictionary) -> Dictionary:
+## dates — необязательный кэш дат по неделям (для списка из сотен документов).
+static func received(s: Dictionary, content: Dictionary, cab: Dictionary, dates = null) -> Dictionary:
 	var w := arrived_week(s, cab)
 	var win: Array = RECEIVED_WINDOW.get(cab.kind, [480, 600])
 	var m: int = int(win[0]) + absi(String(cab.cable_id).hash()) % maxi(1, int(win[1]) - int(win[0]))
-	var d := Campaign.phase_date(content, act_of_week(content, w), w, "morning")
+	var d: Dictionary
+	if dates is Dictionary and dates.has(w):
+		d = dates[w]
+	else:
+		d = Campaign.phase_date(content, act_of_week(content, w), w, "morning")
+		if dates is Dictionary:
+			dates[w] = d
 	return {"date": d, "hour": m / 60, "minute": m % 60, "key": w * 10000 + m}

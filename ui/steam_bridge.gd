@@ -22,6 +22,12 @@ func _ready() -> void:
 	_steam = Engine.get_singleton("Steam")
 	available = true
 	status = "not_running"
+	# Релизная сборка для Steam, запущенная напрямую (.exe без Steam): Steam перезапускает игру
+	# сам — иначе не будет ни достижений, ни оверлея. Пока App ID нет (0), проверку пропускаем.
+	var app_id := release_app_id()
+	if app_id > 0 and _steam.has_method("restartAppIfNecessary") and bool(_steam.call("restartAppIfNecessary", app_id)):
+		get_tree().quit()
+		return
 	var res = null
 	if _steam.has_method("steamInitEx"):
 		res = _steam.call("steamInitEx")
@@ -41,6 +47,15 @@ func _ready() -> void:
 		_steam.connect("overlay_toggled", _on_overlay)
 
 
+## App ID для перезапуска через Steam: только релизная сборка Steam (не VK Play — там своя
+## «Эмуляция Steam»): полная игра или демоверсия (project.godot, раздел steam).
+static func release_app_id() -> int:
+	if not OS.has_feature("release") or OS.has_feature("vkplay"):
+		return 0
+	var key := "steam/demo_app_id" if OS.has_feature("demo") else "steam/full_app_id"
+	return int(ProjectSettings.get_setting(key, 0))
+
+
 func _process(_delta: float) -> void:
 	if connected and _steam.has_method("run_callbacks"):
 		_steam.call("run_callbacks")
@@ -56,6 +71,17 @@ func unlock(id: String) -> void:
 		return
 	if _steam.has_method("setAchievement"):
 		_steam.call("setAchievement", id)
+	if _steam.has_method("storeStats"):
+		_steam.call("storeStats")
+
+
+## Открыть несколько достижений одной записью статистики (сверка при запуске и загрузке).
+func unlock_many(ids: Array) -> void:
+	if not connected or ids.is_empty():
+		return
+	if _steam.has_method("setAchievement"):
+		for id in ids:
+			_steam.call("setAchievement", id)
 	if _steam.has_method("storeStats"):
 		_steam.call("storeStats")
 

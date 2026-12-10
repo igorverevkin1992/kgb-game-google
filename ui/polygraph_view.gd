@@ -52,6 +52,12 @@ static func _prep(s: Dictionary, p: Dictionary, e: Dictionary) -> Control:
 	var slots := Style.label(T.t("polygraph.slots", {"used": p.prep.size(), "of": p.slots}), Style.form(true), 14, Style.INK)
 	slots.name = "polygraph-slots"
 	v.add_child(slots)
+	# Общая причина (проверка идёт, время вышло) — одной строкой, а не под каждым пунктом.
+	var common := Polygraph.prep_closed(s)
+	if common != "":
+		var cl := Style.para(common, w, Style.mono(), 13, Style.STAMP_RED)
+		cl.name = "polygraph-prep-closed"
+		v.add_child(cl)
 	for o in e.prep_options:
 		var box := Style.vbox(3)
 		box.name = "prep-" + o.prep_id
@@ -59,7 +65,7 @@ static func _prep(s: Dictionary, p: Dictionary, e: Dictionary) -> Control:
 		box.add_child(Style.para(T.loc(o.text) + " " + _prep_fx(o, e, p.source), w, Style.mono(), 12, Color(Style.INK, 0.75)))
 		if p.prep.has(o.prep_id):
 			box.add_child(Style.stamp(T.t("polygraph.prepDone"), Style.STAMP_RED, 12, -2))
-		else:
+		elif common == "":
 			var err := Polygraph.prep_error(s, c, o.prep_id)
 			if err == "":
 				var b := Style.paper_button(T.t("polygraph.prepDo"), "prep-do-" + o.prep_id)
@@ -70,7 +76,7 @@ static func _prep(s: Dictionary, p: Dictionary, e: Dictionary) -> Control:
 		v.add_child(box)
 	v.add_child(Style.hline(Color(Style.INK, 0.3)))
 	var sm := Polygraph.prep_summary(s, c)
-	var sum := Style.para(T.t("polygraph.summary", {"st": sm.stability, "r": _signed(sm.rapport), "sk": _signed(sm.skepticism),
+	var sum := Style.para(T.t("polygraph.summary", {"st": sm.stability, "r": Fmt.signed(sm.rapport), "sk": Fmt.signed(sm.skepticism),
 		"fin": T.t("polygraph.shield." + (sm.shield_reason if sm.finance_shield else "none"), {"n": e.finance_stress})}), w, Style.mono(), 13, Style.INK)
 	sum.name = "polygraph-summary"
 	v.add_child(sum)
@@ -85,11 +91,11 @@ static func _prep_fx(o: Dictionary, e: Dictionary, source: bool) -> String:
 	if int(o.stability) != 0:
 		parts.append(T.t("polygraph.fx.stability", {"n": o.stability}))
 	if int(o.skepticism) != 0:
-		parts.append(T.t("polygraph.fx.skepticism", {"n": _signed(int(o.skepticism))}))
+		parts.append(T.t("polygraph.fx.skepticism", {"n": Fmt.signed(int(o.skepticism))}))
 	if o.kind == "strategy":
 		parts.append(T.t("polygraph.fx.strategy", {"n": o.rapport}) if source else T.t("polygraph.fx.strategyBlind", {"n": o.rapport}))
 	elif int(o.rapport) != 0:
-		parts.append(T.t("polygraph.fx.rapport", {"n": _signed(int(o.rapport))}))
+		parts.append(T.t("polygraph.fx.rapport", {"n": Fmt.signed(int(o.rapport))}))
 	if o.kind == "legend":
 		parts.append(T.t("polygraph.fx.legend", {"n": e.finance_stress}))
 	return "(" + ", ".join(parts) + ")" if not parts.is_empty() else ""
@@ -143,7 +149,7 @@ static func _question_box(s: Dictionary, p: Dictionary, e: Dictionary, x) -> Con
 			box.add_child(ot)
 	elif x != null and x.pending:
 		box.add_child(Style.para(T.t("polygraph.spike"), w, Style.form(true), 15, Color("#e2a27f")))
-		for o in e.rationalizations:
+		for o in Polygraph.rationalizations(e):
 			if x.used.has(o.option_id):
 				continue
 			var b := Style.button(T.loc(o.label) + " — " + _fx(o.effects), "rationalize-" + o.option_id, Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 13)
@@ -186,15 +192,15 @@ static func _question_box(s: Dictionary, p: Dictionary, e: Dictionary, x) -> Con
 static func _fx(fx: Dictionary, q := {}, x = null, ch := {}) -> String:
 	var parts: Array = []
 	if int(fx.rapport) != 0:
-		parts.append(T.t("polygraph.fx.rapport", {"n": _signed(int(fx.rapport))}))
+		parts.append(T.t("polygraph.fx.rapport", {"n": Fmt.signed(int(fx.rapport))}))
 	if int(fx.skepticism) != 0:
-		parts.append(T.t("polygraph.fx.skepticism", {"n": _signed(int(fx.skepticism))}))
+		parts.append(T.t("polygraph.fx.skepticism", {"n": Fmt.signed(int(fx.skepticism))}))
 	if int(fx.control_peak) != 0:
 		parts.append(T.t("polygraph.fx.control", {"n": fx.control_peak}))
 	if not q.is_empty() and q.category == "relevant_critical" and x != null:
 		parts.append(T.t("polygraph.fx.relevant", {"n": Polygraph.relevant_peak(q, x, ch)}))
 	elif int(fx.relevant_peak) != 0:
-		parts.append(T.t("polygraph.fx.relevantDelta", {"n": _signed(int(fx.relevant_peak))}))
+		parts.append(T.t("polygraph.fx.relevantDelta", {"n": Fmt.signed(int(fx.relevant_peak))}))
 	return ", ".join(parts)
 
 
@@ -208,9 +214,6 @@ static func _bar(id: String, title: String, value: int, mark: int, color: Color)
 	b.add_child(bar)
 	return b
 
-
-static func _signed(n: int) -> String:
-	return ("+%d" % n) if n > 0 else str(n)
 
 
 ## Бумажная лента самописца: три кривые по шагам допроса; пики на значимых вопросах — красные метки.

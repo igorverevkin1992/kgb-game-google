@@ -111,6 +111,32 @@
     }
   },
   {
+    "id": "ACH_PHASE_THREE",
+    "title": {
+      "ru": "Источник проверен"
+    },
+    "description": {
+      "ru": "Завершить третью фазу операции."
+    },
+    "event": "act_completed",
+    "match": {
+      "act": 3
+    }
+  },
+  {
+    "id": "ACH_PHASE_FOUR",
+    "title": {
+      "ru": "Окно закрыто"
+    },
+    "description": {
+      "ru": "Завершить четвёртую фазу операции."
+    },
+    "event": "act_completed",
+    "match": {
+      "act": 4
+    }
+  },
+  {
     "id": "ACH_MONOPOLY_GAME",
     "title": {
       "ru": "Пустая порода"
@@ -232,6 +258,71 @@
     "event": "polygraph_result",
     "match": {
       "result": "pass"
+    }
+  },
+  {
+    "id": "ACH_SECOND_CHANCE",
+    "title": {
+      "ru": "Вторая попытка"
+    },
+    "description": {
+      "ru": "Подготовить «Кроноса» к повторной проверке на полиграфе так, чтобы он её прошёл."
+    },
+    "event": "flag_set",
+    "match": {
+      "flag": "retest_passed"
+    }
+  },
+  {
+    "id": "ACH_EXFILTRATION",
+    "title": {
+      "ru": "Вывод"
+    },
+    "description": {
+      "ru": "Вывезти «Кроноса» из США, когда ему грозит арест."
+    },
+    "event": "flag_set",
+    "match": {
+      "flag": "kronos_evacuated"
+    }
+  },
+  {
+    "id": "ACH_SUCCESSOR",
+    "title": {
+      "ru": "Смена караула"
+    },
+    "description": {
+      "ru": "Передать дела преемнику так, чтобы он был готов вести сеть сам."
+    },
+    "event": "flag_set",
+    "match": {
+      "flag": "successor_trained"
+    }
+  },
+  {
+    "id": "ACH_HANDED_OVER",
+    "title": {
+      "ru": "Сеть передана"
+    },
+    "description": {
+      "ru": "Передать агентурную сеть преемнику до отъезда."
+    },
+    "event": "flag_set",
+    "match": {
+      "flag": "network_handed_over"
+    }
+  },
+  {
+    "id": "ACH_HOME",
+    "title": {
+      "ru": "Дома ждут"
+    },
+    "description": {
+      "ru": "Вернуться в Москву, сохранив тёплые отношения с семьёй."
+    },
+    "event": "flag_set",
+    "match": {
+      "flag": "family_close"
     }
   },
   {

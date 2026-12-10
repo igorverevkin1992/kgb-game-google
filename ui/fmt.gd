@@ -34,7 +34,20 @@ static func thousands(n: int) -> String:
 	while s.length() > 3:
 		out = " " + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
-	return ("-" if n < 0 else "") + s + out
+	return (MINUS if n < 0 else "") + s + out
+
+
+## Знак минуса для отрицательных чисел (типографский «−», а не дефис).
+const MINUS := "−"
+
+
+## Изменение со знаком: «+5», «−3», «0».
+static func signed(n: int) -> String:
+	if n > 0:
+		return "+%d" % n
+	if n < 0:
+		return MINUS + str(-n)
+	return "0"
 
 
 ## Сумма словами: «40 000 долларов».

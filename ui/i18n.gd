@@ -8,6 +8,8 @@ static var lang := "ru"
 ## Режим правки текстов: что откуда показано на экране (нормализованный текст → источник).
 static var track := false
 static var seen := {}
+## Ключи, которых нет в ru.json (игрок увидел бы имя ключа): сценарии интерфейса считают это провалом.
+static var missing := {}
 
 
 static func _load() -> void:
@@ -22,12 +24,28 @@ static func t(key: String, params := {}) -> String:
 	_load()
 	var tpl: String = (_en.get(key, "") if lang == "en" else "")
 	if tpl == "":
+		if not _dict.has(key) and not missing.has(key):
+			missing[key] = true
+			push_warning("[перевод] нет строки «%s» в i18n/ru.json" % key)
 		tpl = _dict.get(key, key)
 	for k in params:
 		tpl = tpl.replace("{%s}" % k, str(params[k]))
 	if track:
 		seen[AuthorMode.norm(tpl)] = "i18n:" + key
 	return tpl
+
+
+## Неразрывные пробелы в суммах: «11 400 долларов» не переносится по частям — так же, как суммы
+## из Fmt.usd. Авторы пишут обычный пробел, замена — при выводе.
+static var _sum_re: RegEx
+
+
+static func nbsp(s: String) -> String:
+	if not s.contains(" "):
+		return s
+	if _sum_re == null:
+		_sum_re = RegEx.create_from_string("(\\d) (?=\\d{3}(?!\\d)|доллар)")
+	return _sum_re.sub(s, "$1\u00a0", true)
 
 
 ## Есть ли такая строка интерфейса.
@@ -58,7 +76,7 @@ static func loc(text: Variant) -> String:
 		return str(text)
 	if lang == "en" and String(text.get("en", "")) != "":
 		return text.en
-	var out: String = text.get("ru", "")
+	var out: String = nbsp(text.get("ru", ""))
 	if track and text.has("_src"):
 		seen[AuthorMode.norm(out)] = text._src
 	return out

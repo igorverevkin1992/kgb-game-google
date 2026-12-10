@@ -157,7 +157,7 @@ static func describe(src: String) -> String:
 ## Нормализация для сравнения: строчные буквы, пробелы схлопнуты.
 static func norm(s: String) -> String:
 	var re := RegEx.create_from_string("\\s+")
-	return re.sub(s.to_lower(), " ", true).strip_edges()
+	return re.sub(s.to_lower().replace("\u00a0", " "), " ", true).strip_edges()
 
 
 ## Источники, чей текст показан в этом элементе (лучшие — первыми, не больше шести).

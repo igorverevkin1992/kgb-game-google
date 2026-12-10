@@ -7,8 +7,8 @@ class_name CounterintelView
 const DAMAGE_COLOR := {"critical": Color("#8e2b22"), "high": Color("#a0662a"), "medium": Color("#6b6a4e")}
 const CARD_W := 296.0
 const CARD_H := 80.0
-const DETAIL_X := 980.0
 const DETAIL_W := 528.0
+const BOTTOM := 740.0  # низ рабочей области модуля (край стола)
 
 
 static func build() -> Control:
@@ -37,9 +37,26 @@ static func build() -> Control:
 		empty.position = Vector2(28, 90)
 		root.add_child(empty)
 		return root
-	root.add_child(_schedule(s, c, cfg))
-	root.add_child(_grid(s, c))
-	root.add_child(_detail(s, c))
+	# График сверху, под ним картотека и выбранное дело: при крупном тексте график выше,
+	# и обе колонки сдвигаются вниз, а не наезжают на него.
+	var top := 70.0 if s.get("polygraph") == null else 112.0
+	var body := Style.vbox(12)
+	body.position = Vector2(28, top)
+	body.size = Vector2(1480, BOTTOM - top)
+	body.add_child(_schedule(s, c, cfg))
+	var cols := Style.hbox(22)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_child(_grid(s, c))
+	var ds := ScrollContainer.new()
+	ds.name = "card-detail-scroll"
+	ds.set_meta("scroll_key", "card-detail")
+	ds.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ds.custom_minimum_size.x = DETAIL_W + 16
+	ds.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ds.add_child(_detail(s, c))
+	cols.add_child(ds)
+	body.add_child(cols)
+	root.add_child(body)
 	return root
 
 
@@ -48,7 +65,6 @@ static func build() -> Control:
 static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 	var box := Style.vbox(6)
 	box.name = "list-schedule"
-	box.position = Vector2(28, 70 if s.get("polygraph") == null else 112)
 	box.custom_minimum_size.x = 1480
 	var weeks := Style.hbox(6)
 	for w in range(int(cfg.from), int(cfg.to) + 1):
@@ -64,7 +80,8 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 			txt += "\n" + T.t("counterintel.quotaShort", {"n": q.arrests, "what": T.t("counterintel.critical") if q.get("damage", "") == "critical" else T.t("counterintel.total")})
 			if res != "":
 				txt += " — " + T.t("counterintel.quota." + res)
-		var lb := Style.label(txt, Style.mono(), 12, Style.INK if cur else Style.PAPER)
+		# Узкий шрифт бланка: восемь недель помещаются в ряд и при крупном тексте.
+		var lb := Style.label(txt, Style.form(), 13, Style.INK if cur else Style.PAPER)
 		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var p := Style.panel(Style.OCHRE if cur else Color(0, 0, 0, 0.25), 6, Color(Style.PAPER, 0.4), 1)
 		p.custom_minimum_size = Vector2(178, 52)
@@ -72,7 +89,7 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 		p.add_child(lb)
 		weeks.add_child(p)
 	box.add_child(weeks)
-	var line := Style.hbox(18)
+	var line: Container = Style.flow(18)
 	var tonight := ArrestWindow.plain_tonight(s, c)
 	var after := int(c.balance.list.cascade_after)
 	var counts := T.t("counterintel.counts", {"arrested": ArrestWindow.arrests(s, c), "realized": ArrestWindow.realized(s, c), "of": c.list.size()})
@@ -87,7 +104,7 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 		qt.name = "list-quota"
 		line.add_child(qt)
 		box.add_child(line)
-		line = Style.hbox(18)
+		line = Style.flow(18)
 		if not s.list.get("contests", []).has(int(q.by_week)):
 			var granted := ArrestWindow.contest_granted(s, c)
 			var b := Style.button(T.t("counterintel.contest", {"fx": T.t("counterintel.contestYes", {"d": c.balance.list.contest_trust_cost}) if granted else T.t("counterintel.contestNo", {"d": c.balance.list.contest_refused_pressure})}),
@@ -108,9 +125,11 @@ static func _schedule(s: Dictionary, c: Dictionary, cfg: Dictionary) -> Control:
 
 static func _grid(s: Dictionary, c: Dictionary) -> Control:
 	var scroll := ScrollContainer.new()
-	var shift := 42.0 if s.get("polygraph") != null else 0.0
-	scroll.position = Vector2(28, 216 + shift)
-	scroll.size = Vector2(930, 524 - shift)
+	scroll.name = "list-grid-scroll"
+	scroll.set_meta("scroll_key", "list-grid")
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.x = 930
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var grid := GridContainer.new()
 	grid.name = "list-grid"
 	grid.columns = 3
@@ -128,7 +147,7 @@ static func _card(s: Dictionary, card: Dictionary) -> Control:
 	var b := Button.new()
 	b.name = "card-" + card.card_id
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(CARD_W, CARD_H)
+	b.custom_minimum_size = Vector2(CARD_W, CARD_H * maxf(1.0, Style.text_scale))
 	var done: bool = ArrestWindow.DONE.has(st)
 	var sb := Style.box(Color("#e8dcb8") if not done else Color("#b9ad8c"), Style.OCHRE if sel else Color(0, 0, 0, 0.3), 3 if sel else 1, 2, 0)
 	sb.border_width_left = 6
@@ -154,7 +173,6 @@ static func _card(s: Dictionary, card: Dictionary) -> Control:
 static func _detail(s: Dictionary, c: Dictionary) -> Control:
 	var panel := Style.panel(Color("#e8dcb8"), 22)
 	panel.name = "card-detail"
-	panel.position = Vector2(DETAIL_X, 216 + (42.0 if s.get("polygraph") != null else 0.0))
 	panel.custom_minimum_size = Vector2(DETAIL_W, 0)
 	var v := Style.vbox(8)
 	v.custom_minimum_size.x = DETAIL_W - 44
@@ -198,7 +216,7 @@ static func _detail(s: Dictionary, c: Dictionary) -> Control:
 static func _fx_text(fx: Dictionary) -> String:
 	var parts: Array = []
 	if int(fx.mole_hunt) != 0:
-		parts.append("%s %s" % [T.t("risk.mole_hunt"), ("+%d" % fx.mole_hunt) if fx.mole_hunt > 0 else str(fx.mole_hunt)])
+		parts.append("%s %s" % [T.t("risk.mole_hunt"), Fmt.signed(int(fx.mole_hunt))])
 	if int(fx.pressure) != 0:
 		parts.append("%s +%d" % [T.t("risk.moscow_pressure"), fx.pressure])
 	if fx.cascade:

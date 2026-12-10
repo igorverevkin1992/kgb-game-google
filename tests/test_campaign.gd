@@ -6,7 +6,7 @@ const NEXT := H.NEXT
 
 func test_new_campaign() -> void:
 	var s := H.fresh()
-	eq([s.act, s.week, s.phase, s.centre_trust, s.fund_usd], [1, 1, "morning", 50, 40000])
+	eq([s.act, s.week, s.phase, s.centre_trust, s.fund_usd], [1, 1, "morning", 40, 30000])
 	eq(s.risks, {"sog_heat": 10, "mole_hunt": 0, "treasury": 0, "moscow_pressure": 20})
 	var cables: Array = s.delivered_cables.duplicate()
 	cables.sort()
@@ -20,13 +20,13 @@ func test_new_campaign() -> void:
 func test_cautious_resident() -> void:
 	var s := H.fresh()
 	s = H.play(self, s, H.quiet_week()).state
-	eq([s.week, s.phase, s.centre_trust, s.risks.sog_heat], [2, "morning", 52, 6], "неделя 1")
+	eq([s.week, s.phase, s.centre_trust, s.risks.sog_heat], [2, "morning", 40, 8], "неделя 1")
 	s = H.play(self, s, [NEXT, H.plan("op_a1_recon_first_virginia"), NEXT, H.resolve("op_a1_recon_first_virginia", "abort"), NEXT, H.report("truth")]).state
-	eq([s.op_results.op_a1_recon_first_virginia, s.centre_trust, s.risks.moscow_pressure, s.risks.sog_heat], ["aborted", 47, 28, 6], "неделя 2")
+	eq([s.op_results.op_a1_recon_first_virginia, s.centre_trust, s.risks.moscow_pressure, s.risks.sog_heat], ["aborted", 35, 28, 8], "неделя 2")
 	s = H.play(self, s, [NEXT, H.plan("op_a1_recon_first_virginia"), H.plan("op_a1_recon_potomac_cellar"), NEXT,
 		H.resolve("op_a1_recon_first_virginia"), H.resolve("op_a1_recon_potomac_cellar")]).state
 	eq(s.op_results.op_a1_recon_first_virginia, "clean", "повторный выход чистый")
-	eq(s.risks.sog_heat, 6, "свёрнутый выход не считается посещением")
+	eq(s.risks.sog_heat, 8, "свёрнутый выход не считается посещением")
 	ok(s.targets.tar_vargas_ellen.unlocked and s.targets.tar_calloway_martin.unlocked, "обе цели установлены")
 	var axes: Array = s.targets.tar_calloway_martin.discovered_axes.duplicate()
 	axes.sort()
@@ -42,14 +42,14 @@ func test_cautious_resident() -> void:
 	# Листы архива «Факт и вымысел» открываются, как только пройдена первая фаза.
 	for id in ["arc_epilogue_fiction", "arc_epilogue_real", "arc_epilogue_simplified"]:
 		ok(Archive.is_open(end.state, Archive.entry_by_id(H.content(), id)), "архив: %s открыт после первой фазы" % id)
-	eq(end.state.risks.moscow_pressure, 3)
+	eq(end.state.risks.moscow_pressure, 13)
 
 
 func test_reckless_resident() -> void:
 	var s: Dictionary = H.play(self, H.fresh(), H.quiet_week()).state
 	s = H.play(self, s, [NEXT, H.plan("op_a1_recon_first_virginia"), NEXT, H.resolve("op_a1_recon_first_virginia")]).state
 	eq(s.op_results.op_a1_recon_first_virginia, "tail_missed")
-	eq(s.risks.sog_heat, 31)
+	eq(s.risks.sog_heat, 33)
 	ok(s.flags.has("fbi_noted_arlington_bank_visit"))
 	s = H.approve(self, s, "tar_vargas_ellen")
 	var premature := Campaign.dispatch(s, H.content(), {"type": "recruitment", "target_id": "tar_vargas_ellen", "result": "success"})
@@ -57,7 +57,7 @@ func test_reckless_resident() -> void:
 	ok(premature.state == s, "состояние не меняется")
 	s = H.play(self, s, [{"type": "recruitment", "target_id": "tar_vargas_ellen", "result": "failed"}, NEXT, H.report("embellished")]).state
 	ok(s.targets.tar_vargas_ellen.lost)
-	eq([s.risks.sog_heat, s.centre_trust], [46, 58])
+	eq([s.risks.sog_heat, s.centre_trust], [48, 44])
 	eq(s.lies, [{"week": 2, "kind": "embellished"}])
 	s = H.play(self, s, [NEXT, H.plan("op_a1_recon_potomac_cellar"), NEXT, H.resolve("op_a1_recon_potomac_cellar")]).state
 	s = H.approve(self, s, "tar_calloway_martin")

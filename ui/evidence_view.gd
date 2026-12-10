@@ -80,18 +80,30 @@ static func _item(s: Dictionary, it: Dictionary) -> Control:
 		tabs.add_child(tb)
 	v.add_child(tabs)
 	# Сам предмет: фото стороны (если есть) с местами деталей, иначе — карточка «бумаги» с текстом.
+	# С фото — две колонки: снимок слева, вопрос «Что здесь важно?» и детали справа (всё на одном
+	# экране, без прокрутки). Без фото — бумага во всю ширину, детали под ней.
 	var img_path := "res://assets/art/evidence/%s.webp" % side.get("image", "")
+	var dw := RIGHT_W
+	var dv := v
 	if str(side.get("image", "")) != "" and ResourceLoader.exists(img_path):
-		v.add_child(_photo(it, side, r, Style.tex(img_path)))
+		var cols := Style.hbox(20)
+		var pv := Style.vbox(10)
+		pv.add_child(_photo(it, side, r, Style.tex(img_path)))
 		if not side.get("overlay", false):
-			v.add_child(Style.para(T.loc(side.text), RIGHT_W - 20, Style.serif(false, true), 16, Color(Style.PAPER, 0.8)))
+			pv.add_child(Style.para(T.loc(side.text), PHOTO_W - 10, Style.serif(false, true), 16, Color(Style.PAPER, 0.8)))
+		cols.add_child(pv)
+		dw = RIGHT_W - PHOTO_W - 20
+		dv = Style.vbox(12)
+		dv.custom_minimum_size.x = dw
+		cols.add_child(dv)
+		v.add_child(cols)
 	else:
 		var paper := Style.panel(Color("#ece4cf") if it.kind != "photo" else Color("#cfc8b6"), 28, Color(Style.INK, 0.4), 1)
 		var pt := Style.para(T.loc(side.text), RIGHT_W - 80, Style.serif(false, it.kind in ["card", "note", "book"]), 19, Style.INK)
 		pt.add_theme_constant_override("line_spacing", 5)
 		paper.add_child(pt)
 		v.add_child(paper)
-	v.add_child(Style.label(T.t("evidence.pick"), Style.form(true), 15, Color(Style.PAPER, 0.85)))
+	dv.add_child(Style.label(T.t("evidence.pick"), Style.form(true), 15, Color(Style.PAPER, 0.85)))
 	for d in side.details:
 		var tried: bool = r.tried.has(d.detail_id)
 		var found: bool = r.found.has(d.detail_id)
@@ -104,36 +116,37 @@ static func _item(s: Dictionary, it: Dictionary) -> Control:
 		if found:
 			b.add_theme_stylebox_override("disabled", Style.box(Color("#e9c46a"), Color(Style.PAPER, 0.5), 1, 0, 8))
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.custom_minimum_size.x = RIGHT_W
+		b.custom_minimum_size.x = dw
 		b.pressed.connect(Game.dispatch.bind({"type": "inspect_detail", "item_id": it.item_id, "detail_id": d.detail_id}))
-		v.add_child(b)
+		dv.add_child(b)
 		if tried:
-			var note := Style.para(T.loc(d.note), RIGHT_W - 20, Style.serif(false, true), 15, Color("#f0d9a0") if found else Color(Style.PAPER, 0.65))
+			var note := Style.para(T.loc(d.note), dw - 20, Style.serif(false, true), 15, Color("#f0d9a0") if found else Color(Style.PAPER, 0.65))
 			note.name = "evidence-note-" + d.detail_id
-			v.add_child(note)
+			dv.add_child(note)
 	sc.add_child(v)
 	return sc
 
 
 ## Фото стороны: снимок на весь ряд (до PHOTO_H по высоте), текст стороны поверх (overlay) и
 ## прозрачные зоны деталей — наведение подсвечивает, щелчок осматривает; найденная — жёлтая рамка.
-const PHOTO_H := 470.0
+const PHOTO_H := 560.0
+const PHOTO_W := 620.0
 
 
 static func _photo(it: Dictionary, side: Dictionary, r: Dictionary, tex: Texture2D) -> Control:
 	var ts := tex.get_size()
-	var sc := minf(RIGHT_W / ts.x, PHOTO_H / ts.y)
+	var sc := minf((PHOTO_W - 16) / ts.x, PHOTO_H / ts.y)  # 16 — белые поля фотографии
 	var size := ts * sc
 	var holder := Control.new()
 	holder.name = "evidence-photo"
-	holder.custom_minimum_size = Vector2(RIGHT_W, size.y + 8)
+	holder.custom_minimum_size = Vector2(PHOTO_W, size.y + 8)
 	var frame := Panel.new()
 	var sb := Style.box(Color("#f3efe4") if it.kind == "photo" else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 0)
 	sb.shadow_color = Color(0, 0, 0, 0.5)
 	sb.shadow_size = 10
 	frame.add_theme_stylebox_override("panel", sb)
 	var pad := 8.0 if it.kind == "photo" else 0.0
-	frame.position = Vector2((RIGHT_W - size.x) / 2 - pad, 0)
+	frame.position = Vector2(maxf(0.0, (PHOTO_W - size.x) / 2 - pad), 0)
 	frame.size = size + Vector2(pad * 2, pad * 2)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(frame)

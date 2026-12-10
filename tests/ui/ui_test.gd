@@ -112,8 +112,8 @@ func ok(cond: bool, msg := "") -> void:
 
 
 func has_text(name: String, part: String) -> void:
-	var t := text_of(name)
-	if not t.contains(part):
+	var t := text_of(name).replace("\u00a0", " ")  # суммы — с неразрывным пробелом (T.nbsp)
+	if not t.contains(part.replace("\u00a0", " ")):
 		failures.append("в «%s» нет «%s» (есть: %s)" % [name, part, t.substr(0, 300)])
 
 

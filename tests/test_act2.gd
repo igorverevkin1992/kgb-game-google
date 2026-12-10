@@ -103,7 +103,7 @@ func test_decisions() -> void:
 	# Оперативная игра: наружки меньше каждую ночь.
 	var g: Dictionary = r.state.duplicate(true)
 	g.decisions["dec_a2_monopoly"] = "game"
-	eq(Decisions.weekly_sog(g, c), -2)
+	eq(Decisions.weekly_sog(g, c), -1)
 
 
 func test_validator_technique_needs_memo() -> void:
