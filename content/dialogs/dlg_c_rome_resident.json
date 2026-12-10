@@ -6,7 +6,10 @@
   },
   "requires": {
     "act": 5,
-    "week": 50
+    "week": 50,
+    "flags": [
+      "polygraph_passed"
+    ]
   },
   "title": {
     "ru": "Полковник из Рима"

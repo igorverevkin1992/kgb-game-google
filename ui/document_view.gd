@@ -131,10 +131,12 @@ static func resolution_block(cable: Dictionary, w: float) -> Control:
 
 
 static func _wrap(p: PanelContainer, cable: Dictionary) -> PanelContainer:
-	# Фактура бумаги под текстом: крапинки и волокна (детерминированно по документу).
-	var grain := PaperGrain.new(hash(cable.cable_id))
-	p.add_child(grain)
-	p.move_child(grain, 0)
+	# Фактура бумаги под текстом: крапинки и волокна (только когда нет фотофактуры).
+	var has_photo := p.material is ShaderMaterial and float((p.material as ShaderMaterial).get_shader_parameter("photo_amount")) >= 1.0
+	if not has_photo:
+		var grain := PaperGrain.new(hash(cable.cable_id))
+		p.add_child(grain)
+		p.move_child(grain, 0)
 	p.name = "document"
 	p.set_meta("kind", cable.kind)
 	return p
@@ -147,9 +149,10 @@ static func body(cable: Dictionary, width: float, font: Font, size: int, color: 
 	var marks: Array = []
 	for clue in Game.content.clues:
 		if clue.source.channel == "document" and clue.source.from == cable.cable_id and clue.has("chunk"):
-			var at := text.find(clue.chunk)
+			var chunk := T.nbsp(String(clue.chunk))
+			var at := text.find(chunk)
 			if at >= 0:
-				marks.append({"at": at, "len": String(clue.chunk).length(), "id": clue.clue_id, "taken": Game.state.clues.has(clue.clue_id)})
+				marks.append({"at": at, "len": chunk.length(), "id": clue.clue_id, "taken": Game.state.clues.has(clue.clue_id)})
 	marks.sort_custom(func(a, b): return a.at < b.at)
 	var out := indent
 	var pos := 0
@@ -175,7 +178,6 @@ static func body(cable: Dictionary, width: float, font: Font, size: int, color: 
 	r.meta_underlined = false
 	r.text = out
 	r.meta_clicked.connect(func(meta): Game.take_clue(str(meta)))
-	r.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	return r
 
 
@@ -316,7 +318,7 @@ static func reply_block(cable: Dictionary) -> Control:
 		for o in cable.reply.options:
 			var fx := T.t("family.fx", {"d": Fmt.signed(int(o.family))})
 			if int(o.get("centre_trust", 0)) != 0:
-				fx += T.t("family.fxTrust", {"d": int(o.centre_trust)})
+				fx += T.t("family.fxTrust", {"d": Fmt.signed(int(o.centre_trust))})
 			var b := Style.button("%s — %s" % [T.loc(o.label), fx], "reply-" + o.option_id, Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 14)
 			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			b.custom_minimum_size.x = 640

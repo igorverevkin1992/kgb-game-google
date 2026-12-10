@@ -26,10 +26,13 @@ void vertex() {
 }
 
 void fragment() {
-	float blot = noise(local / 140.0) * 0.55 + noise(local / 40.0) * 0.3;
-	float fiber = noise(local * vec2(0.9, 0.08)) * 0.5 + hash(floor(local)) * 0.5;
-	float speck = step(0.997, hash(floor(local / 2.0) + 17.0));
-	float k = 1.0 - amount + amount * (blot * 0.8 + fiber * 0.35) - speck * 0.12;
+	float k = 1.0;
+	if (photo_amount < 1.0) {
+		float blot = noise(local / 140.0) * 0.55 + noise(local / 40.0) * 0.3;
+		float fiber = noise(local * vec2(0.9, 0.08)) * 0.5 + hash(floor(local)) * 0.5;
+		float speck = step(0.997, hash(floor(local / 2.0) + 17.0));
+		k = 1.0 - amount + amount * (blot * 0.8 + fiber * 0.35) - speck * 0.12;
+	}
 	if (photo_amount > 0.0) {
 		vec2 uv = local / photo_scale;
 		uv = 1.0 - abs(mod(uv, 2.0) - 1.0);

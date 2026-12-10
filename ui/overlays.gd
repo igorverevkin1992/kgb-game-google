@@ -276,10 +276,11 @@ static func service() -> Control:
 	menu.pressed.connect(Game.open_menu)
 	row.add_child(menu)
 	# Выход: игра и так сохранена после последнего действия — об этом сказано рядом.
-	var quit := Style.paper_button(T.t("service.quit"), "service-quit")
-	quit.pressed.connect(Game.quit_game)
-	row.add_child(quit)
-	row.add_child(Style.para(T.t("service.quitHint"), 260, Style.mono(), 12, Color(Style.INK, 0.6)))
+	if not OS.has_feature("web"):
+		var quit := Style.paper_button(T.t("service.quit"), "service-quit")
+		quit.pressed.connect(Game.quit_game)
+		row.add_child(quit)
+		row.add_child(Style.para(T.t("service.quitHint"), 260, Style.mono(), 12, Color(Style.INK, 0.6)))
 	v.add_child(row)
 	return o[0]
 
@@ -288,7 +289,9 @@ static func _slot_label(info: Dictionary) -> String:
 	var at: String = Fmt.saved_at(String(info.saved_at))
 	var line := "%s · %s · %s — %s" % [Fmt.op_phase(info.act), T.t("calendar.week", {"week": info.week}), T.t("phase." + info.phase), at]
 	line += " · " + T.t("difficulty.%s.name" % info.get("difficulty", Difficulty.DEFAULT))
-	if String(info.get("campaign_id", "")) != String(Game.state.get("campaign_id", "")):
+	var cid := String(info.get("campaign_id", ""))
+	var cur_cid := String(Game.state.get("campaign_id", ""))
+	if cur_cid != "" and cid != cur_cid:
 		line += " · " + T.t("saves.otherCampaign")
 	if int(info.get("play_seconds", 0)) > 0:
 		line += " · " + T.t("service.playTime", {"time": Fmt.duration(int(info.play_seconds))})
@@ -300,7 +303,7 @@ static func _saves_tab(v: VBoxContainer) -> void:
 	var iron := Campaign.is_ironman(Game.state)
 	var box := Style.vbox(8)
 	box.name = "saves"
-	var auto := Saves.slot_info(st, Saves.AUTOSAVE, Game.content)
+	var auto := Game.slot_info(Saves.AUTOSAVE)
 	var head := T.t("saves.ironmanOn") if iron else T.t("saves.autosave")
 	var auto_l := Style.para("%s %s" % [head, _slot_label(auto) if not auto.is_empty() else ""], PANEL_W - 104, Style.mono(), 14, Style.INK)
 	auto_l.name = "autosave-info"
@@ -312,7 +315,7 @@ static func _saves_tab(v: VBoxContainer) -> void:
 	box.add_child(_h3(T.t("saves.manual")))
 	for i in Saves.MANUAL_SLOTS.size():
 		var slot: String = Saves.MANUAL_SLOTS[i]
-		var info := Saves.slot_info(st, slot, Game.content)
+		var info := Game.slot_info(slot)
 		var row := Style.hbox(12)
 		row.name = "slot-" + slot
 		var l := Style.label("%s   %s" % [T.t("saves.slot", {"n": i + 1}), _slot_label(info) if not info.is_empty() else T.t("saves.empty")], Style.mono(), 14, Style.INK)
@@ -324,7 +327,10 @@ static func _saves_tab(v: VBoxContainer) -> void:
 		row.add_child(w)
 		var ld := Style.paper_button(T.t("saves.load"), "load-" + slot)
 		ld.disabled = iron or info.is_empty()
-		ld.pressed.connect(func(): _load_error = Game.load_game(slot))
+		ld.pressed.connect(func():
+			_load_error = Game.load_game(slot)
+			if _load_error != "":
+				Game.changed.emit())
 		row.add_child(ld)
 		box.add_child(row)
 
@@ -337,7 +343,7 @@ static func _saves_tab(v: VBoxContainer) -> void:
 		var cps := Style.vbox(4)
 		cps.name = "checkpoints"
 		for slot in list:
-			var info := Saves.slot_info(st, slot, Game.content)
+			var info := Game.slot_info(slot)
 			if info.is_empty():
 				continue
 			var row := Style.hbox(12)
@@ -345,7 +351,10 @@ static func _saves_tab(v: VBoxContainer) -> void:
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(l)
 			var ld := Style.paper_button(T.t("saves.load"), "load-" + slot)
-			ld.pressed.connect(func(): _load_error = Game.load_game(slot))
+			ld.pressed.connect(func():
+				_load_error = Game.load_game(slot)
+				if _load_error != "":
+					Game.changed.emit())
 			row.add_child(ld)
 			cps.add_child(row)
 		if cps.get_child_count() == 0:
@@ -445,13 +454,14 @@ static func _settings_tab(v: VBoxContainer) -> void:
 	crow.add_child(crt)
 	box.add_child(crow)
 	box.add_child(Style.para(T.t("settings.crtHint"), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
-	box.add_child(_h3(T.t("settings.fullscreen")))
-	var frow := Style.hbox(8)
-	var fs := Style.button(T.t("settings.on") if Game.settings.get("fullscreen", false) else T.t("settings.off"), "fullscreen-toggle", Style.INK, Color(0, 0, 0, 0), Style.INK)
-	fs.pressed.connect(Game.toggle_fullscreen)
-	frow.add_child(fs)
-	box.add_child(frow)
-	box.add_child(Style.para(T.t("settings.fullscreenHint", {"key": "[Alt+Enter]"}), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
+	if not OS.has_feature("web"):
+		box.add_child(_h3(T.t("settings.fullscreen")))
+		var frow := Style.hbox(8)
+		var fs := Style.button(T.t("settings.on") if Game.settings.get("fullscreen", false) else T.t("settings.off"), "fullscreen-toggle", Style.INK, Color(0, 0, 0, 0), Style.INK)
+		fs.pressed.connect(Game.toggle_fullscreen)
+		frow.add_child(fs)
+		box.add_child(frow)
+		box.add_child(Style.para(T.t("settings.fullscreenHint", {"key": "[Alt+Enter]"}), PANEL_W - 104, Style.mono(), 13, Color(Style.INK, 0.75)))
 	box.add_child(_h3(T.t("settings.sound")))
 	for k in ["vol_master", "vol_sfx", "vol_ambient"]:
 		var row2 := Style.hbox(8)
@@ -608,7 +618,7 @@ static func ending() -> Control:
 			row.add_child(cb)
 	if not Campaign.is_ironman(Game.state):
 		var ld := Style.paper_button(T.t("ending.load"), "ending-load")
-		ld.pressed.connect(Game.open_service)
+		ld.pressed.connect(Game.open_saves)
 		row.add_child(ld)
 	# Документальный эпилог: хроника дела Эймса (в финале операции).
 	if not Archive.epilogue(Game.state, Game.content).is_empty():
@@ -622,7 +632,9 @@ static func ending() -> Control:
 		ab.pressed.connect(Game.open_archive.bind("arc_epilogue_fiction"))
 		row.add_child(ab)
 	var nb := Style.paper_button(T.t("ending.new_game"), "new-game")
-	nb.pressed.connect(func(): Game.new_game(false))
+	nb.pressed.connect(func():
+		Game.new_difficulty = Difficulty.level_of(Game.state)
+		Game.new_game(false))
 	row.add_child(nb)
 	v.add_child(row)
 	return o[0]

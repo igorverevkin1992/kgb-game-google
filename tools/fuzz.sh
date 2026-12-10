@@ -3,7 +3,7 @@
 # Провал — нарушение инварианта или ошибка скрипта (SCRIPT ERROR).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-G=$(tools/get-godot.sh)
+G=$(tools/get-godot.sh) || exit 1
 out=$(timeout 1800 "$G" --headless --path . -s res://tools/fuzz.gd -- "$@" 2>&1)
 code=$?
 echo "$out" | grep -vE "^Godot Engine|ObjectDB|resources still|   at: |^$"

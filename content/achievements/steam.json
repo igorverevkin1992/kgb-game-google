@@ -146,6 +146,7 @@
     },
     "event": "decision_made",
     "match": {
+      "decision_id": "dec_a2_monopoly",
       "option_id": "game"
     }
   },
@@ -170,6 +171,7 @@
     },
     "event": "decision_made",
     "match": {
+      "decision_id": "dec_a2_colleague",
       "option_id": "protect"
     }
   },

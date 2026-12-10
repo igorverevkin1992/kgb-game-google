@@ -149,6 +149,8 @@ func test_perfect_player_act1() -> void:
 	eq(full.clues.size(), c.clues.size(), "к концу кампании находятся все сведения")
 	ok(full.recruited.has("tar_caldwell_arthur") and full.recruited.has("tar_mendoza_sofia"), "«Кронос» и Мендоса достижимы")
 	ok(full.clues.has("clue_caldwell_list"), "«Список» достижим")
+	var without_vargas := ContentSim.run(c, {"max_act": 1, "failed_targets": ["tar_vargas_ellen"]})
+	ok(without_vargas.recruited.has("tar_calloway_martin"), "Кэллоуэй достижим без Варгас")
 
 
 func _act_of(c: Dictionary, clue: Dictionary) -> int:
@@ -160,5 +162,3 @@ func _act_of(c: Dictionary, clue: Dictionary) -> int:
 					return Campaign.target_by_id(c, x.target_id).act
 				return int(x.act)
 	return 1
-	var without_vargas := ContentSim.run(c, {"max_act": 1, "failed_targets": ["tar_vargas_ellen"]})
-	ok(without_vargas.recruited.has("tar_calloway_martin"), "Кэллоуэй достижим без Варгас")

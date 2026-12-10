@@ -43,3 +43,9 @@ No gunfights. Documents, people and consequences.
 
 Characters and the operation are fictional; the historical background, laws and tradecraft are
 based on open sources.
+
+## AI-Generated Content Disclosure (draft for Steamworks survey)
+Pre-generated static visual assets (desk and module backgrounds, character portraits, and
+evidence photos) were created with the assistance of generative AI tools and manually curated
+and edited during development. No AI is used at runtime. (Update or remove before launch if
+all visual assets are replaced with bespoke art.)

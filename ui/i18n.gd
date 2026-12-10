@@ -16,8 +16,16 @@ static func _load() -> void:
 	if _dict.is_empty():
 		var r := Util.read_json("res://i18n/ru.json")
 		_dict = r.data if r.ok else {}
+	if lang == "en" and _en.is_empty():
 		var e := Util.read_json("res://i18n/en.json")
 		_en = e.data if e.ok else {}
+
+
+static func _record(norm_text: String, src: String) -> void:
+	var arr: Array = seen.get(norm_text, [])
+	if not arr.has(src):
+		arr.append(src)
+	seen[norm_text] = arr
 
 
 static func t(key: String, params := {}) -> String:
@@ -31,7 +39,7 @@ static func t(key: String, params := {}) -> String:
 	for k in params:
 		tpl = tpl.replace("{%s}" % k, str(params[k]))
 	if track:
-		seen[AuthorMode.norm(tpl)] = "i18n:" + key
+		_record(AuthorMode.norm(tpl), "i18n:" + key)
 	return tpl
 
 
@@ -78,5 +86,5 @@ static func loc(text: Variant) -> String:
 		return text.en
 	var out: String = nbsp(text.get("ru", ""))
 	if track and text.has("_src"):
-		seen[AuthorMode.norm(out)] = text._src
+		_record(AuthorMode.norm(out), text._src)
 	return out

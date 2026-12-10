@@ -202,10 +202,11 @@ const RECEIVED_WINDOW := {
 
 
 static func act_of_week(content: Dictionary, week: int) -> int:
-	for a in content.campaign.acts:
+	var acts: Array = content.campaign.acts
+	for a in acts:
 		if week >= int(a.weeks.from) and week <= int(a.weeks.to):
 			return int(a.act)
-	return 1
+	return int(acts[-1].act) if not acts.is_empty() and week > int(acts[-1].weeks.to) else 1
 
 
 ## Когда документ поступил в резидентуру: {date, hour, minute, key} — понедельник недели прихода,

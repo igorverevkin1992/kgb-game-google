@@ -7,14 +7,22 @@ cd "$(dirname "$0")/.."
 V=$(cat tools/godot-version.txt)
 TAG="godot-$V"
 DIR=.godot-bin
-REPO=igorverevkin1992/kgb-game
+ORIGIN_REPO="${GITHUB_REPOSITORY:-$(git remote get-url origin 2>/dev/null | sed -E 's#.*github\.com[:/]([^/]+/[^/]+)$#\1#; s#\.git$##' || true)}"
+FALLBACK_REPO=igorverevkin1992/kgb-game
 
 # Скачать файл релиза через REST API (GraphQL в облачной сессии недоступен).
 fetch_asset() {
-  local name="$1" out="$2" id
-  id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$name\") | .id")
+  local name="$1" out="$2" id="" repo=""
+  for r in "$ORIGIN_REPO" "$FALLBACK_REPO"; do
+    [ -n "$r" ] || continue
+    id=$(gh api "repos/$r/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$name\") | .id" 2>/dev/null || true)
+    if [ -n "$id" ]; then
+      repo="$r"
+      break
+    fi
+  done
   [ -n "$id" ] || { echo "Нет файла $name в релизе $TAG (запустите workflow «Godot tools»)" >&2; exit 1; }
-  gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$id" > "$out"
+  gh api -H "Accept: application/octet-stream" "repos/$repo/releases/assets/$id" > "$out"
 }
 BIN="$DIR/Godot_v${V}_linux.x86_64"
 mkdir -p "$DIR"

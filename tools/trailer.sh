@@ -4,7 +4,7 @@
 # Тексты титров и порядок экранов — в tools/trailer.gd (SHOTS, FINAL).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-G=$(tools/get-godot.sh)
+G=$(tools/get-godot.sh) || exit 1
 OUT=build/store
 mkdir -p "$OUT"
 rm -f "$OUT/trailer.avi" "$OUT/trailer.mp4"

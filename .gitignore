@@ -11,4 +11,5 @@ test-results/
 .godot/
 *.import.tmp
 build/
-build/
+__pycache__/
+*.pyc

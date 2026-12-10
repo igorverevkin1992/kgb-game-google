@@ -800,18 +800,13 @@ static func _tasks(ctx: Dictionary) -> void:
 static func _archive(ctx: Dictionary) -> void:
 	for a in ctx.content.archive:
 		for part in String(a.unlock).split("+"):
-			if part.begins_with("flag:") or part.begins_with("ending:") or part == "" or Achievements.EVENTS.has(part):
+			if part == "" or part.begins_with("flag:") or Achievements.EVENTS.has(part):
+				continue
+			if part.begins_with("ending:"):
+				if not Archive.ENDINGS.has(part.trim_prefix("ending:")):
+					_push(ctx, "error", "archive", "Неизвестная концовка в «%s». Допустимо: %s" % [part, ", ".join(Archive.ENDINGS)], "%s.unlock" % a.id, a.id)
 				continue
 			_push(ctx, "error", "archive", "Запись открывается по неизвестному событию «%s»" % part, "%s.unlock" % a.id, a.id)
-		if a.unlock.contains("+"):
-			continue
-		if a.unlock.begins_with("flag:"):
-			continue
-		if a.unlock.begins_with("ending:"):
-			if not Archive.ENDINGS.has(a.unlock.trim_prefix("ending:")):
-				_push(ctx, "error", "archive", "Неизвестная концовка в «%s». Допустимо: %s" % [a.unlock, ", ".join(Archive.ENDINGS)], "%s.unlock" % a.id, a.id)
-		elif a.unlock != "" and not Achievements.EVENTS.has(a.unlock):
-			_push(ctx, "error", "archive", "Запись открывается по неизвестному событию «%s»" % a.unlock, "%s.unlock" % a.id, a.id)
 
 
 ## 17. Вторая фаза: приёмы наружки, тайники, подчинённые, решения резидента.
@@ -847,7 +842,7 @@ static func _act2(ctx: Dictionary) -> void:
 	for d in c.decisions:
 		var id: String = d.decision_id
 		var tr: Dictionary = d.trigger
-		if int(tr.week) == 0 and tr.clue_id == "" and tr.flag == "":
+		if int(tr.week) == 0 and tr.clue_id == "" and tr.flag == "" and tr.get("flags_all", []).is_empty():
 			_push(ctx, "warning", "decisions", "У решения нет условия: появится сразу в начале фазы операции", "%s.trigger" % id, id)
 		if tr.clue_id != "" and not clue_ids.has(tr.clue_id):
 			_push(ctx, "error", "decisions", "Решение ждёт несуществующие сведения «%s»" % tr.clue_id, "%s.trigger.clue_id" % id, id)
@@ -866,11 +861,23 @@ static func _act3(ctx: Dictionary) -> void:
 	var op_ids := _ids(c.ops, "op_id")
 	var target_ids := _ids(c.targets, "target_id")
 	var dec_ids := _ids(c.decisions, "decision_id")
-	var flags_known := {Dangle.ACCEPTED_FLAG: true, Dangle.REJECTED_FLAG: true, Dangle.DANGLE_FLAG: true}
+	var flags_known := {Dangle.ACCEPTED_FLAG: true, Dangle.REJECTED_FLAG: true, Dangle.DANGLE_FLAG: true,
+		"treasury_audit": true, "centre_caught_lie": true, Delegation.EARLY_FLAG: true}
+	for op in c.get("operatives", []):
+		flags_known["out_" + op.operative_id] = true
 	for d in c.decisions:
 		for o in d.options:
 			if o.effects.get("flag_set", "") != "":
 				flags_known[o.effects.flag_set] = true
+	for cab in c.cables:
+		var res = cab.get("resolution")
+		if res is Dictionary:
+			for o in res.get("options", []):
+				if String(o.get("effects", {}).get("flag_set", "")) != "":
+					flags_known[o.effects.flag_set] = true
+			var sil = res.get("silence")
+			if sil is Dictionary and String(sil.get("effects", {}).get("flag_set", "")) != "":
+				flags_known[sil.effects.flag_set] = true
 	for o in c.ops:
 		var cons = o.sdr.get("ignore_consequence")
 		if cons != null and cons.get("flag_set", "") != "":
@@ -900,12 +907,12 @@ static func _act3(ctx: Dictionary) -> void:
 			if fx != null and String(fx.get("flag_set", "")) != "":
 				flags_known[fx.flag_set] = true
 	for cab in c.cables:
-		for f in cab.get("requires_flags", []):
+		for f in cab.get("requires_flags", []) + cab.get("forbid_flags", []):
 			if not flags_known.has(f) and not ArrestWindow.ENGINE_FLAGS.has(f):
 				_push(ctx, "error", "refs", "Документ ждёт флаг «%s», который ничто не ставит" % f, "%s.requires_flags" % cab.cable_id, cab.cable_id)
 	for dd in c.dialogs:
 		for f in dd.get("requires", {}).get("flags", []):
-			if not flags_known.has(f) and not ArrestWindow.ENGINE_FLAGS.has(f) and not ["package_accepted", "package_rejected", "dangle_accepted"].has(f):
+			if not flags_known.has(f) and not ArrestWindow.ENGINE_FLAGS.has(f):
 				_push(ctx, "error", "refs", "Беседа ждёт флаг «%s», который ничто не ставит" % f, "%s.requires" % dd.dialog_id, dd.dialog_id)
 	var pkg := Dangle.config(c)
 	if not pkg.is_empty():

@@ -33,13 +33,14 @@ static func _prep(s: Dictionary, p: Dictionary, e: Dictionary) -> Control:
 	var c: Dictionary = Game.content
 	var scroll := ScrollContainer.new()
 	scroll.position = Vector2(28, 118)
-	scroll.size = Vector2(LEFT_W + 16, 640)
+	scroll.size = Vector2(LEFT_W + 16, 636)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var panel := Style.panel(Color("#e8dcb8"), 20)
 	panel.name = "polygraph-prep"
 	panel.custom_minimum_size.x = LEFT_W
 	var v := Style.vbox(8)
 	var w := LEFT_W - 40
-	var d := Campaign.week_date(c, int(s.act), int(e.week))
+	var d := Campaign.week_date(c, int(e.act), int(e.week))
 	v.add_child(Style.label(T.t("polygraph.prepTitle").to_upper(), Style.form(true), 14, Style.STAMP_RED))
 	v.add_child(Style.para(T.loc(e.title), w, Style.serif(true), 19, Style.INK))
 	v.add_child(Style.para(T.t("polygraph.when", {"week": e.week, "date": Fmt.date(d) if d.size() > 0 else ""}), w, Style.form(true), 14, Style.INK))
@@ -105,9 +106,13 @@ static func _prep_fx(o: Dictionary, e: Dictionary, source: bool) -> String:
 
 static func _tape(s: Dictionary, p: Dictionary, e: Dictionary) -> Control:
 	var c: Dictionary = Game.content
+	var scroll := ScrollContainer.new()
+	scroll.name = "polygraph-tape-scroll"
+	scroll.position = Vector2(RIGHT_X, 118)
+	scroll.size = Vector2(RIGHT_W + 16, 636)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var v := Style.vbox(10)
 	v.name = "polygraph-tape"
-	v.position = Vector2(RIGHT_X, 118)
 	v.custom_minimum_size.x = RIGHT_W
 	var x = p.exam
 	var head := Style.hbox(16)
@@ -130,7 +135,8 @@ static func _tape(s: Dictionary, p: Dictionary, e: Dictionary) -> Control:
 		peaks.name = "polygraph-peaks"
 		v.add_child(peaks)
 	v.add_child(_question_box(s, p, e, x))
-	return v
+	scroll.add_child(v)
+	return scroll
 
 
 static func _question_box(s: Dictionary, p: Dictionary, e: Dictionary, x) -> Control:

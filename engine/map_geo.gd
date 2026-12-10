@@ -39,9 +39,9 @@ static func analyze_route(content: Dictionary, stops: Array) -> Dictionary:
 		blocking.append({"kind": "duplicate"})
 	var sites: Array = []
 	for id in stops:
-		var s = site(content, id)
+		var s = site(content, id) if id is String else null
 		if s == null or s.role != "stop":
-			blocking.append({"kind": "not_a_stop", "site_id": id})
+			blocking.append({"kind": "not_a_stop", "site_id": str(id)})
 		else:
 			sites.append(s)
 	var districts := {}

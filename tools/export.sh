@@ -12,20 +12,36 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 # build/ — скриншоты и сборки: Godot не должен их импортировать как ресурсы.
 mkdir -p build && touch build/.gdignore
-G=$(tools/get-godot.sh templates)
+G=$(tools/get-godot.sh templates) || exit 1
 what=${1:-all}
+case "$what" in
+  windows|demo|release|vkplay|web|all) ;;
+  *) echo "Неизвестная цель: $what (допустимы: windows, demo, release, vkplay, web, all)" >&2; exit 2 ;;
+esac
 code=0
 preset=export_presets.cfg
 steam_tpl=""
 
+cleanup() {
+  [ -f "$preset.bak" ] && mv -f "$preset.bak" "$preset" || true
+}
+trap cleanup EXIT INT TERM
+
+backup_preset() {
+  [ -f "$preset.bak" ] || cp "$preset" "$preset.bak"
+}
+
 # Шаблон GodotSteam подставляется только на время сборки: в репозитории пресеты без него.
-use_steam_template() {
+use_steam_template() {  # [required]
+  local req="${1:-}"
   steam_tpl=$(tools/get-godotsteam.sh 2>/dev/null || true)
   if [ -n "$steam_tpl" ] && [ -f "$steam_tpl" ]; then
-    cp "$preset" "$preset.bak"
+    backup_preset
     sed -i "/^binary_format\/embed_pck=true/a custom_template/release=\"$steam_tpl\"" "$preset"
-    trap 'mv -f export_presets.cfg.bak export_presets.cfg' EXIT
     echo "Сборка со Steam: $(basename "$steam_tpl")"
+  elif [ "$req" = required ]; then
+    echo "✖ Магазинная сборка требует шаблон GodotSteam (tools/get-godotsteam.sh)" >&2
+    return 1
   else
     steam_tpl=""
     echo "⚠ Сборка без Steam: шаблон GodotSteam недоступен"
@@ -34,34 +50,40 @@ use_steam_template() {
 
 build_windows() {  # пресет, папка, файл [App ID | none]
   mkdir -p "$2"
-  rm -f "$2/steam_appid.txt"
+  rm -f "$2/$3" "$2/steam_appid.txt" "$2/steam_api64.dll"
   if [ -n "$steam_tpl" ]; then
     cp "$(dirname "$steam_tpl")/steam_api64.dll" "$2/"
     # Для проверки Steam Overlay без своей страницы в Steam: тестовое приложение Valve «Spacewar» (480).
     # Сборке для магазина файл не нужен: игру запускает Steam со своим App ID.
     [ "${4:-480}" != none ] && echo "${4:-480}" > "$2/steam_appid.txt"
   fi
-  timeout 600 "$G" --headless --path . --export-release "$1" "$2/$3" 2>&1 | grep -vE "audio|   at: " | tail -5 || true
-  [ -f "$2/$3" ] && ls -la "$2/" || code=1
+  timeout 600 "$G" --headless --path . --export-release "$1" "$2/$3" 2>&1 | grep -vE "audio|   at: " | tail -5
+  local ec=${PIPESTATUS[0]}
+  if [ "$ec" -eq 0 ] && [ -f "$2/$3" ]; then
+    ls -la "$2/"
+  else
+    echo "✖ Ошибка экспорта $1 (код $ec)" >&2
+    code=1
+  fi
 }
 
 if [ "$what" = windows ] || [ "$what" = demo ] || [ "$what" = all ]; then
   use_steam_template
   if [ "$what" != demo ]; then build_windows "Windows Desktop" build/windows GodShpionov.exe; fi
   if [ "$what" != windows ]; then build_windows "Windows Demo" build/windows-demo GodShpionovDemo.exe; fi
-  [ -f "$preset.bak" ] && mv -f "$preset.bak" "$preset"
-  trap - EXIT
+  cleanup
 fi
 if [ "$what" = release ]; then
-  use_steam_template
-  [ -f "$preset.bak" ] || cp "$preset" "$preset.bak"
-  trap 'mv -f export_presets.cfg.bak export_presets.cfg' EXIT
-  # Признак release — только на время сборки (в репозитории пресеты для тестеров).
-  sed -i 's/^custom_features=""$/custom_features="release"/; s/^custom_features="demo"$/custom_features="demo,release"/' "$preset"
-  build_windows "Windows Desktop" build/release GodShpionov.exe none
-  build_windows "Windows Demo" build/release-demo GodShpionovDemo.exe none
-  mv -f "$preset.bak" "$preset"
-  trap - EXIT
+  if use_steam_template required; then
+    backup_preset
+    # Признак release — только на время сборки (в репозитории пресеты для тестеров).
+    sed -i 's/^custom_features=""$/custom_features="release"/; s/^custom_features="demo"$/custom_features="demo,release"/' "$preset"
+    build_windows "Windows Desktop" build/release GodShpionov.exe none
+    build_windows "Windows Demo" build/release-demo GodShpionovDemo.exe none
+    cleanup
+  else
+    code=1
+  fi
 fi
 if [ "$what" = vkplay ] || [ "$what" = all ]; then
   vk_id=$(sed -n 's/^emulation_id=\([0-9]*\).*/\1/p' project.godot | head -1)
@@ -69,21 +91,27 @@ if [ "$what" = vkplay ] || [ "$what" = all ]; then
     # Без своего ID эмуляции сборка для VK Play бесполезна: в магазин её не загрузить.
     echo "⚠ VK Play: ID эмуляции Steam не задан (project.godot, [vkplay] emulation_id) — сборка VK Play пропущена"
     [ "$what" = vkplay ] && code=1
-  else
-    use_steam_template
-    [ -f "$preset.bak" ] || cp "$preset" "$preset.bak"
-    trap 'mv -f export_presets.cfg.bak export_presets.cfg' EXIT
+  elif use_steam_template required; then
+    backup_preset
     # Сборки VK Play — магазинные: признак release (без режима правки текстов и журнала плейтеста).
     sed -i 's/^custom_features="vkplay"$/custom_features="vkplay,release"/; s/^custom_features="demo,vkplay"$/custom_features="demo,vkplay,release"/' "$preset"
     build_windows "Windows VK Play" build/vkplay GodShpionov.exe "$vk_id"
     build_windows "Windows VK Play Demo" build/vkplay-demo GodShpionovDemo.exe "$vk_id"
-    mv -f "$preset.bak" "$preset"
-    trap - EXIT
+    cleanup
+  else
+    code=1
   fi
 fi
 if [ "$what" = web ] || [ "$what" = all ]; then
+  rm -rf build/web
   mkdir -p build/web
-  timeout 600 "$G" --headless --path . --export-release "Web" build/web/index.html 2>&1 | grep -vE "audio|   at: " | tail -5 || true
-  [ -f build/web/index.html ] && ls -la build/web | head || code=1
+  timeout 600 "$G" --headless --path . --export-release "Web" build/web/index.html 2>&1 | grep -vE "audio|   at: " | tail -5
+  ec=${PIPESTATUS[0]}
+  if [ "$ec" -eq 0 ] && [ -f build/web/index.html ]; then
+    ls -la build/web | head
+  else
+    echo "✖ Ошибка экспорта Web (код $ec)" >&2
+    code=1
+  fi
 fi
 exit $code

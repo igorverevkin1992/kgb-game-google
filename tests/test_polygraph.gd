@@ -61,7 +61,8 @@ func test_rehearsal_then_pass() -> void:
 	ok(not r.polygraph.exam.lines.any(func(l): return l.spike), "после подготовки пиков на значимых нет")
 	r = H.play(self, r, [H.NEXT, H.NEXT, H.NEXT, H.report("truth")]).state
 	eq(r.week, 45)
-	has_text(_do(r, {"type": "advance_phase"}).error + _do(H.play(self, r, [H.NEXT, H.NEXT, H.NEXT]).state, H.report("truth")).error, "полиграфе")
+	var fri: Dictionary = H.play(self, r, [H.NEXT, H.NEXT]).state
+	has_text(_do(fri, H.NEXT).error, "полиграфе", "пятница не переходит в воскресенье без проверки на полиграфе")
 	var res := H.play(self, r, [{"type": "polygraph_start", "rehearsal": false}] + ideal)
 	r = res.state
 	eq(r.polygraph.result, "pass")

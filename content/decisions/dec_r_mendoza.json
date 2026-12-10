@@ -3,7 +3,10 @@
   "act": 5,
   "trigger": {
     "week": 51,
-    "flag": "polygraph_passed"
+    "flag": "polygraph_passed",
+    "flags_all": [
+      "recruited_tar_mendoza_sofia"
+    ]
   },
   "sender": {
     "ru": "Для себя"

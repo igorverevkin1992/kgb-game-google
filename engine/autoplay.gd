@@ -24,16 +24,18 @@ class_name Autoplay
 ##   подготовки, 2 — худшие ответы на полиграфе, 3 — хвост у тайника с пакетом, но пакет проверяет.
 const STRATEGIES := ["careful", "rush", "hasty", "trusting", "unprepared", "busy", "spendthrift", "impatient"]
 const EXPLORERS := ["explore_0", "explore_1", "explore_2", "explore_3", "explore_4", "explore_5", "explore_6", "explore_7",
-	"explore_8", "explore_9", "explore_10", "explore_11"]
+	"explore_8", "explore_9", "explore_10", "explore_11", "explore_12", "explore_13"]
 ## Ошибки исследователей по зерну: polygraph — без подготовки, polygraph_worst — ответы, при
 ## которых проверка проваливается (путь к «fail»),
 ## package_tail — хвост у тайника с пакетом (пакет он проверяет), list_cascade — однажды
 ## арестует за ночь на одно дело больше порога каскада, handling_break — срывает встречи на связи,
-## drop_tail — не уходит от хвоста у тайников.
+## drop_tail — не уходит от хвоста у тайников, late_only — идёт осторожно до 5-й фазы, чтобы
+## открывать оставшиеся ветки финала.
 const EXPLORER_SLIPS := {1: ["polygraph"], 2: ["polygraph", "polygraph_worst"], 3: ["package_tail"],
 	4: ["polygraph", "polygraph_worst", "list_cascade"], 5: ["handling_break"], 6: ["polygraph", "polygraph_worst"],
 	7: ["list_cascade", "drop_tail"], 8: ["polygraph", "polygraph_worst", "drop_tail"], 9: ["drop_tail"],
-	10: ["polygraph", "polygraph_worst"], 11: ["polygraph"]}
+	10: ["polygraph", "polygraph_worst"], 11: ["polygraph"], 12: ["late_only"],
+	13: ["late_only", "polygraph", "polygraph_worst"]}
 const SLIPS := {"trusting": ["package"], "unprepared": ["polygraph"], "busy": ["letters"], "spendthrift": ["money"], "impatient": ["list"]}
 
 
@@ -106,7 +108,7 @@ static func _seed(ctx: Dictionary) -> int:
 ## flags — флаг каждого варианта ("" — без флага): вариант с флагом, который ещё никто не
 ## открывал, исследователь выбирает в первую очередь.
 static func _pick(ctx: Dictionary, n: int, id := "", flags: Array = []) -> int:
-	if n <= 1 or not _explorer(ctx):
+	if n <= 1 or not _explorer(ctx) or (_slip(ctx, "late_only") and int(ctx.s.act) < 5):
 		return 0
 	var fresh: Array = []
 	for i in flags.size():
@@ -483,9 +485,11 @@ static func _mp(d: Dictionary, trumps: Array, beat: int, r: int, a: int, used: i
 static func _pay(ctx: Dictionary) -> void:
 	var c: Dictionary = ctx.c
 	var b: Dictionary = c.balance.finance
+	var goal_targets: Array = Campaign.current_act_def(ctx.s, c).get("goal", {}).get("recruit_any_of", [])
 	for id in Finance.agents(ctx.s):
 		var left := Finance.promise_left(ctx.s, c, id)
-		if left <= 0 or left > Campaign.free_fund(ctx.s, c):
+		var reserve := 0 if goal_targets.has(id) else 2 * int(b.op_expense_usd)
+		if left <= 0 or left > Campaign.free_fund(ctx.s, c) - reserve:
 			continue
 		var inst := "cash"
 		var parts := 1

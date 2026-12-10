@@ -115,10 +115,19 @@ static func build() -> Control:
 		var saved := Style.label(T.t("saves.saved").to_upper(), Style.form(true), 12, Color("#a9c89c"), false)
 		saved.name = "save-indicator"
 		c.add_child(saved)
-		# Штамп «Сохранено» бледнеет через пару секунд.
-		var tw := saved.create_tween()
-		tw.tween_interval(1.6)
-		tw.tween_property(saved, "modulate:a", 0.35, 0.8)
+		# Штамп «Сохранено» бледнеет через пару секунд (с учётом уже прошедшего времени).
+		var elapsed := float(Time.get_ticks_msec() - Game.saved_at) / 1000.0
+		if elapsed >= 2.4:
+			saved.modulate.a = 0.35
+		else:
+			var tw := saved.create_tween()
+			if elapsed < 1.6:
+				tw.tween_interval(1.6 - elapsed)
+				tw.tween_property(saved, "modulate:a", 0.35, 0.8)
+			else:
+				var frac := (elapsed - 1.6) / 0.8
+				saved.modulate.a = lerpf(1.0, 0.35, frac)
+				tw.tween_property(saved, "modulate:a", 0.35, maxf(0.01, 2.4 - elapsed))
 	if Game.last_error != "":
 		var err := Style.para(Game.last_error, COL_W, Style.mono(), 12, Color("#e2826f"))
 		err.name = "engine-error"

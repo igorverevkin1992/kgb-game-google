@@ -35,13 +35,13 @@ static func for_level(content: Dictionary, level: String) -> Dictionary:
 		return base
 	var key := level
 	var hit: Array = _cache.get(key, [])
-	if not hit.is_empty() and is_same(hit[0], base.balance):
-		return hit[1]
+	if hit.size() == 3 and is_same(hit[0], base) and is_same(hit[1], base.balance):
+		return hit[2]
 	var out := base.duplicate()
 	out.balance = merge(base.balance, patch)
 	out["_difficulty"] = level
 	out["_base"] = base
-	_cache[key] = [base.balance, out]
+	_cache[key] = [base, base.balance, out]
 	return out
 
 

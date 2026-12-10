@@ -111,6 +111,7 @@ static func _build() -> void:
 		"teaches": Schema.opt(Schema.e(["", "relay", "clothes", "aircraft"]), ""),
 		# Документ сюжетной линии: приходит, только когда поставлены эти флаги (и не раньше недели).
 		"requires_flags": Schema.opt(Schema.arr(flag), []),
+		"forbid_flags": Schema.opt(Schema.arr(flag), []),
 		# Письмо домой: варианты ответа и как они меняют «Отношения с семьёй».
 		"reply": Schema.opt(Schema.obj({
 			"options": Schema.arr(Schema.obj({
@@ -264,7 +265,7 @@ static func _build() -> void:
 		"decision_id": Schema.s("^dec_[a-z0-9_]+$", "id решения: dec_ и латиница"),
 		"act": act,
 		"any_act": Schema.opt({"type": "bool"}, false),
-		"trigger": Schema.obj({"week": Schema.opt(Schema.i(0, 80), 0), "clue_id": Schema.opt(Schema.s(), ""), "flag": Schema.opt(Schema.s(), "")}),
+		"trigger": Schema.obj({"week": Schema.opt(Schema.i(0, 80), 0), "clue_id": Schema.opt(Schema.s(), ""), "flag": Schema.opt(Schema.s(), ""), "flags_all": Schema.opt(Schema.arr(flag), []), "forbid_flags": Schema.opt(Schema.arr(flag), [])}),
 		"sender": text,
 		"title": text,
 		"text": text,
@@ -468,7 +469,7 @@ static func _build() -> void:
 				"id": Schema.s("^[a-z0-9_]+$"),
 				"label": text,
 				"correct": Schema.opt({"type": "bool"}, false),
-				"effects": Schema.opt(fx_dec, null),
+				"effects": Schema.opt(fx_dec),
 			})), []),
 		}), 1),
 	})

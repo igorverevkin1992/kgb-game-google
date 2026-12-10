@@ -91,7 +91,15 @@ static func _reason(e: Dictionary) -> String:
 		"allocation":
 			return T.t("finance.reason.allocation")
 		"decision":
-			return T.t("finance.reason.decision", {"name": T.loc(Decisions.by_id(c, ref).get("title", {"ru": ref}))})
+			var dec := Decisions.by_id(c, ref)
+			if not dec.is_empty():
+				return T.t("finance.reason.decision", {"name": T.loc(dec.title)})
+			var dlg := Meeting.dialog_by_id(c, ref)
+			if not dlg.is_empty():
+				return T.t("finance.reason.decision", {"name": T.loc(dlg.title)})
+			return T.t("finance.reason.decision", {"name": ref})
+		"task":
+			return T.t("finance.reason.decision", {"name": T.loc(CentreTasks.by_id(c, ref).get("title", {"ru": ref}))})
 		"resolution":
 			return T.t("finance.reason.resolution", {"name": T.loc(Campaign.cable_by_id(c, ref).get("subject", {"ru": ref}))})
 	return T.t("finance.reason.other")
@@ -183,7 +191,10 @@ static func _agent_card(s: Dictionary, id: String) -> Control:
 		v.add_child(cn)
 	v.add_child(_scale("scale-loyalty-" + id, T.t("finance.loyalty"), int(ag.loyalty), T.t("finance.loyaltyMarks", {"r": b.reports_min_loyalty, "e": b.escrow_min_loyalty}), Color("#4f7a3e")))
 	v.add_child(_scale("scale-trace-" + id, T.t("finance.trace"), int(ag.trace), T.t("finance.traceNote"), Color("#8e2b22")))
-	v.add_child(_scale("scale-lifestyle-" + id, T.t("finance.lifestyle"), int(ag.lifestyle), T.t("finance.lifestyleNote", {"n": th, "t": b.lifestyle_danger_treasury, "d": b.lifestyle_decay}), Color("#b07a2a")))
+	var life_note := T.t("finance.lifestyleNote", {"n": th, "t": b.lifestyle_danger_treasury, "d": b.lifestyle_decay})
+	if ArrestWindow.act_of(c) > 0 and int(s.act) >= ArrestWindow.act_of(c):
+		life_note += " В четвёртой–пятой фазах также +%d к охоте на «крота»." % int(c.balance.list.lifestyle_mole_hunt)
+	v.add_child(_scale("scale-lifestyle-" + id, T.t("finance.lifestyle"), int(ag.lifestyle), life_note, Color("#b07a2a")))
 	var spend := int(Finance.profile(c, id).get("spending_per_week", 0))
 	if spend > 0:
 		v.add_child(Style.para(T.t("finance.spending", {"n": spend}), RIGHT_W - 36, Style.mono(), 13, Color(Style.INK, 0.8)))
@@ -211,6 +222,8 @@ static func _scale(id: String, title: String, value: int, note: String, color: C
 static func _calculator(s: Dictionary, id: String) -> Control:
 	var c: Dictionary = Game.content
 	var f := Game.finance_form_for(id)
+	if f.instrument == "legend" and not Finance.legend_available(s, c):
+		f.instrument = "cash"
 	var p := Style.panel(Color(0, 0, 0, 0.25), 16, Color(Style.PAPER, 0.3), 1)
 	p.name = "calculator"
 	var v := Style.vbox(8)
@@ -266,7 +279,7 @@ static func _calculator(s: Dictionary, id: String) -> Control:
 		pv.add_child(Style.para(T.t("finance.total", {
 			"trace": Fmt.signed(int(tot.treasury)), "life": Fmt.signed(int(tot.lifestyle)), "loyal": Fmt.signed(int(tot.loyalty))}),
 			RIGHT_W - 32, Style.mono(), 13, Color(Style.PAPER, 0.85)))
-		if tot.ctr == 0 and f.instrument == "cash":
+		if tot.ctr == 0 and not tot.structuring and f.instrument == "cash":
 			pv.add_child(Style.para(T.t("finance.noCtr"), RIGHT_W - 32, Style.mono(), 13, Color("#a9c89c")))
 		# Сколько останется на выходы в город: без этого игрок может истратить всё на транш.
 		var rest := Campaign.free_fund(s, c) - int(f.amount)

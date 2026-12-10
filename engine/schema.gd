@@ -159,10 +159,13 @@ static func obj(fields: Dictionary) -> Dictionary:
 	return {"type": "object", "fields": fields}
 
 
+const _NONE := &"__schema_no_default__"
+
+
 ## Сделать поле необязательным (с значением по умолчанию, если оно передано).
-static func opt(spec: Dictionary, default_value: Variant = null) -> Dictionary:
+static func opt(spec: Dictionary, default_value: Variant = _NONE) -> Dictionary:
 	var d := spec.duplicate(true)
-	if default_value != null:
+	if not (default_value is StringName and default_value == _NONE):
 		d["default"] = default_value
 	else:
 		d["optional"] = true

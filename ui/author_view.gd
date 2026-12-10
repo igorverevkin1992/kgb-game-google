@@ -93,7 +93,10 @@ static func editor() -> Control:
 	row.add_child(close)
 	v.add_child(row)
 	p.add_child(v)
-	p.position = Vector2(800, 450) - p.get_combined_minimum_size() / 2
-	p.resized.connect(func(): p.position = Vector2(800, 450) - p.size / 2)
-	root.add_child(p)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.position = Vector2((1600 - (W + 76)) / 2, 50)
+	sc.size = Vector2(W + 76, 800)
+	sc.add_child(p)
+	root.add_child(sc)
 	return root

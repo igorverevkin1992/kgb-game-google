@@ -8,7 +8,7 @@ config/version="0.10.0"
 config/icon="res://assets/icon/icon.png"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="GodShpionov"
-config/description="Диегетический UI-симулятор резидента ПГУ КГБ в Вашингтоне, 1984–1986."
+config/description="Диегетический UI-симулятор заместителя резидента ПГУ КГБ в Вашингтоне, 1984–1986."
 run/main_scene="res://ui/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.043, 0.035, 0.027, 1)
@@ -28,7 +28,7 @@ demo_app_id=0
 [vkplay]
 
 ; Сборка для VK Play (признак vkplay): «Эмуляция Steam» — ID из кабинета разработчика VK Play
-; кладётся в steam_appid.txt рядом с .exe (tools/export.sh vkplay). 0 — пока нет, кладётся 480.
+; кладётся в steam_appid.txt рядом с .exe (tools/export.sh vkplay). 0 — пока не задан, сборка пропускается.
 emulation_id=0
 ; Страница полной игры на VK Play: кнопка «В список желаемого» в демоверсии VK Play.
 store_url=""
