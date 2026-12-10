@@ -61,10 +61,11 @@ static func build() -> Control:
 	if hint != null:
 		hint.name = "calendar-hint"
 		c.add_child(hint)
+	var urgent := _urgent_hint(s, Game.content)
 	if s.phase == "night":
 		# Быстрое донесение «как есть» или шифрограмма на «Фиалке» (приукрасить, умолчать, запрос).
 		var tb := Style.button(T.t("report.truth"), "report-truth", Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.55), 13)
-		tb.tooltip_text = T.t("report.truth.hint")
+		tb.tooltip_text = T.t("report.truth.hint") + ("\n\n" + urgent if urgent != "" else "")
 		tb.pressed.connect(Game.dispatch.bind({"type": "submit_report", "report": "truth"}))
 		c.add_child(tb)
 		var cb := Style.button(T.t("report.compose"), "report-compose", Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.55), 13)
@@ -74,6 +75,8 @@ static func build() -> Control:
 		c.add_child(cb)
 	else:
 		var nb := Style.button(T.t("calendar.next", {"next": T.t("phase." + Campaign.NEXT_PHASE[s.phase]).to_lower()}), "advance-phase", Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.55), 13)
+		if urgent != "":
+			nb.tooltip_text = urgent
 		nb.pressed.connect(Game.dispatch.bind({"type": "advance_phase"}))
 		c.add_child(nb)
 	# Задача фазы выполнена: фаза идёт до последней недели, доложить о завершении можно раньше.
@@ -155,3 +158,30 @@ static func _sheet_box() -> StyleBoxFlat:
 	sb.shadow_color = Color(0, 0, 0, 0.5)
 	sb.shadow_size = 8
 	return sb
+
+
+## Напоминание о делах, срок которых истекает на этой неделе (задания Центра, резолюции, письма).
+static func _urgent_hint(s: Dictionary, c: Dictionary) -> String:
+	var items: Array = []
+	var w := int(s.week)
+	for id in s.get("tasks", {}):
+		var st: Dictionary = s.tasks[id]
+		if st.status == "open" and int(st.due) <= w:
+			items.append(T.t("inbox.folder.tasks"))
+			break
+	for cid in s.get("delivered_cables", []):
+		var cab := Campaign.cable_by_id(c, cid)
+		if cab.is_empty():
+			continue
+		if cab.get("resolution") != null and not s.get("resolutions", {}).has(cid):
+			var due := Paperwork.due_week(s, cab)
+			if due > 0 and due <= w:
+				items.append(T.t("doc.resolution.title"))
+				break
+	for cab in Family.waiting(s, c):
+		if Family.due_week(s, c, cab) <= w:
+			items.append(T.t("inbox.folder.letters"))
+			break
+	if items.is_empty():
+		return ""
+	return "%s: %s." % [T.t("inbox.folder.new"), ", ".join(items)]
