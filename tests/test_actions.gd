@@ -3,10 +3,10 @@ extends TestCase
 ## Ошибка скрипта здесь — провал прогона (tools/test.sh ищет SCRIPT ERROR).
 
 const TYPES := ["advance_phase", "close_act", "read_cables", "read_cable", "plan_op", "cancel_op", "resolve_op",
-	"recruitment", "take_clue", "pin_clue", "submit_analysis", "use_hint", "start_meeting", "meeting_turn",
+	"recruitment", "take_clue", "pin_clue", "unpin_clue", "submit_analysis", "use_hint", "start_meeting", "meeting_turn",
 	"meeting_offer", "meeting_abort", "pay_agent", "decide", "reply_letter", "resolve_document", "inspect_detail",
 	"answer_task", "check_package", "accept_package", "reject_package", "list_action", "contest_quota",
-	"restrain_agent", "polygraph_prep", "polygraph_start", "polygraph_answer", "polygraph_rationalize",
+	"restrain_agent", "polygraph_prep", "polygraph_unprep", "polygraph_start", "polygraph_answer", "polygraph_rationalize",
 	"verify_cable", "submit_report"]
 ## Значения не того типа во всех полях.
 const GARBAGE := {"cable_id": 5, "op_id": null, "target_id": [], "clue_id": {}, "tone": 1.5, "amount": "много",

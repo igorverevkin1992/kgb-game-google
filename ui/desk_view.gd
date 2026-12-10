@@ -69,6 +69,83 @@ static func photo_texture() -> Texture2D:
 	return null
 
 
+## Единый расчёт бейджей для всех предметов стола и нижней кромки модулей.
+static func badge_for(s: Dictionary, c: Dictionary, v: String) -> Dictionary:
+	if s.is_empty() or not Game.is_unlocked(v):
+		return {}
+	match v:
+		"inbox":
+			var unread_ids := {}
+			for id in Cipher.unread_mail(s, c):
+				unread_ids[id] = true
+			var read_waiting := 0
+			for cab in Paperwork.waiting(s, c):
+				if not unread_ids.has(cab.cable_id):
+					read_waiting += 1
+			for cab in Family.waiting(s, c):
+				if not unread_ids.has(cab.cable_id):
+					read_waiting += 1
+			var n := unread_ids.size() + read_waiting + Decisions.pending(s, c).size() \
+				+ CentreTasks.open_tasks(s, c).size() + (1 if Dangle.open(s) else 0)
+			if n > 0:
+				return {"text": str(n), "color": Style.STAMP_RED, "name": "inbox-unread"}
+		"mice":
+			var fresh := Campaign.unpinned_clues(s, c).size()
+			if fresh > 0:
+				var any_open: bool = s.targets.values().any(func(t): return t.unlocked)
+				return {"text": str(fresh), "color": Style.STAMP_RED if any_open else Color("#6e6552"), "name": "board-new"}
+		"cipher":
+			var pending := Cipher.pending_directives(s, c).size()
+			if pending > 0:
+				return {"text": str(pending), "color": Style.STAMP_RED, "name": "cipher-pending"}
+			if s.phase == "night":
+				return {"text": "!", "color": Style.OCHRE_DARK, "name": "cipher-night"}
+		"dialog":
+			var ready: int = Meeting.pending_count(s, c)
+			if s.meeting != null:
+				return {"text": T.t("dialog.recording"), "color": Style.STAMP_RED, "name": "dialog-ready"}
+			if ready > 0:
+				return {"text": str(ready), "color": Style.STAMP_RED, "name": "dialog-ready"}
+		"evidence":
+			var left: int = Evidence.open_count(s, c)
+			if left > 0:
+				return {"text": str(left), "color": Style.STAMP_RED, "name": "evidence-new"}
+		"map":
+			if s.phase == "evening" and not s.planned_ops.is_empty():
+				return {"text": str(s.planned_ops.size()), "color": Style.STAMP_RED, "name": "map-planned"}
+			if s.phase == "day" and s.planned_ops.is_empty():
+				var avail := Campaign.available_ops(s, c).size()
+				if avail > 0:
+					return {"text": str(avail), "color": Style.OCHRE_DARK, "name": "map-available"}
+		"finance":
+			var n := 0
+			var danger := false
+			for id in s.get("agents", {}):
+				var ts: Dictionary = s.targets.get(id, {})
+				if ts.get("lost", false):
+					continue
+				var a: Dictionary = s.agents[id]
+				var left_usd := Finance.promise_left(s, c, id)
+				var owed: bool = left_usd > 0 and Finance.in_transit(s, id) < left_usd
+				var hot: bool = int(a.get("lifestyle", 0)) >= int(c.balance.thresholds.danger)
+				if hot:
+					danger = true
+				if owed or hot:
+					n += 1
+			if n > 0:
+				return {"text": str(n), "color": Style.STAMP_RED if danger else Style.OCHRE_DARK, "name": "finance-alert"}
+		"counterintel":
+			var pg = s.get("polygraph")
+			if pg != null and pg.result == "":
+				var urgent: bool = int(s.week) >= int(Polygraph.by_id(c, pg.exam_id).get("week", 999))
+				return {"text": "!", "color": Style.STAMP_RED if urgent else Style.OCHRE_DARK, "name": "ci-alert"}
+			if s.get("list") != null and not s.flags.has(ArrestWindow.WINDOW_CLOSED_FLAG) and s.phase != "night":
+				var nq := ArrestWindow.next_quota(s, c)
+				if not nq.is_empty() and ArrestWindow.quota_progress(s, c, nq) < int(nq.arrests):
+					return {"text": "!", "color": Style.STAMP_RED if int(nq.by_week) <= int(s.week) else Style.OCHRE_DARK, "name": "ci-alert"}
+	return {}
+
+
 static func _build_photo(room: Control, photo: Texture2D) -> void:
 	var bg := TextureRect.new()
 	bg.name = "desk-photo"
@@ -81,7 +158,7 @@ static func _build_photo(room: Control, photo: Texture2D) -> void:
 	# Варианты кадра — заплатки поверх фото (tools/desk-patch.py): почты нет — лоток пуст,
 	# пульт ещё не выдан — под чехлом с пломбой.
 	var night := photo.resource_path.contains("night")
-	if Cipher.unread_mail(Game.state, Game.content).is_empty():
+	if badge_for(Game.state, Game.content, "inbox").is_empty():
 		_patch(room, "inbox_empty", night)
 	if not Game.is_unlocked("counterintel"):
 		_patch(room, "console_covered", night)
@@ -118,6 +195,7 @@ static func _plaque(photo := false) -> Control:
 	var b := Button.new()
 	b.name = "plaque"
 	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.position = Vector2(40, 40)
 	b.size = Vector2(300, 112)
 	b.tooltip_text = T.t("service.title")
@@ -128,7 +206,7 @@ static func _plaque(photo := false) -> Control:
 		# Вечером и ночью (полумрак поверх фото) латунь подсвечена, чтобы тёмные буквы читались.
 		var dusk := not Game.state.is_empty() and str(Game.state.get("phase", "")) in ["evening", "night"]
 		sb = Style.box(Color(0.66, 0.54, 0.3, 0.45) if dusk else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 14)
-		hover = Style.box(Color(1, 0.92, 0.7, 0.12), Color(0, 0, 0, 0), 0, 0, 14)
+		hover = Style.box(Color(1, 0.92, 0.7, 0.16), Color(0, 0, 0, 0), 0, 0, 14)
 	for s in ["normal", "hover", "pressed"]:
 		b.add_theme_stylebox_override(s, sb if s != "hover" else hover)
 	b.pressed.connect(Game.open_service)
@@ -140,7 +218,7 @@ static func _plaque(photo := false) -> Control:
 	var act := Style.label(Fmt.op_phase_named(Game.act(), Game.content), Style.form(true), 14, Color("#1f1a0f"), false)
 	act.name = "act"
 	v.add_child(act)
-	v.add_child(Style.label("%s  [Esc]" % T.t("service.title"), Style.form(), 13, Color(0.12, 0.1, 0.06, 0.7), false))
+	v.add_child(Style.label("%s  [Esc]" % T.t("service.title"), Style.form(true), 13, Color("#1f1a0f"), false))
 	b.add_child(v)
 	return b
 
@@ -151,6 +229,7 @@ static func _object(v: String, photo := false) -> Control:
 	var b := Button.new()
 	b.name = "desk-object-" + v
 	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if unlocked else Control.CURSOR_ARROW
 	b.position = Vector2(o[0], o[1])
 	b.size = Vector2(o[2], o[3])
 	b.rotation_degrees = o[4]
@@ -161,6 +240,12 @@ static func _object(v: String, photo := false) -> Control:
 	for s in ["normal", "hover", "pressed", "disabled", "focus"]:
 		b.add_theme_stylebox_override(s, StyleBoxEmpty.new())
 	b.pressed.connect(Game.open.bind(v))
+	# Бумажный ярлык с названием и клавишей (поднимается и подсвечивается при наведении).
+	var tag := Style.panel(Style.PAPER_LIGHT, 4, Color(Style.INK, 0.2), 1)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tag_normal := Style.box(Style.PAPER_LIGHT, Color(Style.INK, 0.2), 1, 0, 4)
+	var tag_hover := Style.box(Color("#f4efe1"), Style.STAMP_RED, 2, 0, 4)
+	tag.add_theme_stylebox_override("panel", tag_normal)
 	if photo:
 		# Предмет уже на фото: кнопка — невидимая зона. Закрытый — притенён, наведение — тёплый отсвет.
 		var veil := ColorRect.new()
@@ -169,73 +254,59 @@ static func _object(v: String, photo := false) -> Control:
 		veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		veil.color = Color(0.05, 0.05, 0.04, 0.5) if not unlocked else Color(1, 0.9, 0.7, 0.0)
 		b.add_child(veil)
-		b.mouse_entered.connect(func(): if not b.disabled: veil.color.a = 0.1)
-		b.mouse_exited.connect(func(): if not b.disabled: veil.color.a = 0.0)
+		b.mouse_entered.connect(func():
+			if not b.disabled:
+				veil.color.a = 0.13
+				tag.add_theme_stylebox_override("panel", tag_hover))
+		b.mouse_exited.connect(func():
+			if not b.disabled:
+				veil.color.a = 0.0
+				tag.add_theme_stylebox_override("panel", tag_normal))
 	else:
-		var tex := Style.art(o[5] if not (v == "inbox" and Cipher.unread_mail(Game.state, Game.content).size() > 0) else "inbox_full", Rect2(Vector2.ZERO, b.size))
+		var has_mail := not badge_for(Game.state, Game.content, "inbox").is_empty()
+		var tex := Style.art(o[5] if not (v == "inbox" and has_mail) else "inbox_full", Rect2(Vector2.ZERO, b.size))
 		if v == "mice":
 			tex.stretch_mode = TextureRect.STRETCH_SCALE  # рамка доски — на всю (узкую) зону
 		if not unlocked:
 			tex.modulate = Color(0.45, 0.45, 0.42)
 		b.add_child(Style.shadow_for(tex.texture, b.size, Vector2(6, 9) if o[1] < 300 else Vector2(12, 16), 20.0, 0.7))
 		b.add_child(tex)
-		b.mouse_entered.connect(func(): if not b.disabled: tex.modulate = Color(1.12, 1.12, 1.1))
-		b.mouse_exited.connect(func(): if not b.disabled: tex.modulate = Color.WHITE)
+		b.mouse_entered.connect(func():
+			if not b.disabled:
+				tex.modulate = Color(1.12, 1.12, 1.1)
+				tag.add_theme_stylebox_override("panel", tag_hover))
+		b.mouse_exited.connect(func():
+			if not b.disabled:
+				tex.modulate = Color.WHITE
+				tag.add_theme_stylebox_override("panel", tag_normal))
 	if v == "map":
 		b.add_child(SogMarks.new(Signals.sog_marks(Game.state.risks.sog_heat), b.size))
+	# Диегетические маркеры повышенного риска (>=50% / >=75%) на остальных предметах стола.
+	if v == "cipher" and Signals.pressure_tier(Game.state) > 0:
+		b.add_child(RiskLamp.new(Signals.pressure_tier(Game.state), Vector2(24, 24)))
+	if v == "finance" and Signals.treasury_tier(Game.state) > 0:
+		b.add_child(RiskLamp.new(Signals.treasury_tier(Game.state), Vector2(22, 26)))
+	if v == "mice" and Signals.mole_tier(Game.state) > 0:
+		b.add_child(RiskLamp.new(Signals.mole_tier(Game.state), Vector2(22, 24)))
+	if v == "counterintel" and unlocked and Signals.mole_tier(Game.state) > 0:
+		b.add_child(RiskLamp.new(Signals.mole_tier(Game.state), Vector2(24, 24)))
 	if v == "mice" and not photo:
 		var cork := Shells.CorkTexture.new(b.size - Vector2(24, 24))
 		cork.position = Vector2(12, 12)
 		b.add_child(cork)
 		b.add_child(CorkCards.new(Game.state.targets.values().filter(func(t): return t.unlocked).size(), b.size))
-	if v == "mice":
-		var fresh := Campaign.unpinned_clues(Game.state, Game.content).size()
-		if fresh > 0:
-			var nb := Style.panel(Style.STAMP_RED, 6)
-			nb.name = "board-new"
-			nb.position = Vector2(b.size.x - 60, 24)
-			nb.add_child(Style.label(str(fresh), Style.form(true), 20, Style.PAPER_LIGHT, false))
-			nb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(nb)
-	if v == "cipher" and unlocked:
-		var pending := Cipher.pending_directives(Game.state, Game.content).size()
-		if pending > 0:
-			var cb := Style.panel(Style.STAMP_RED, 6)
-			cb.name = "cipher-pending"
-			cb.position = Vector2(b.size.x - 52, 20)
-			cb.add_child(Style.label(str(pending), Style.form(true), 20, Style.PAPER_LIGHT, false))
-			cb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(cb)
-	if v == "dialog" and unlocked:
-		var ready: int = Meeting.pending_count(Game.state, Game.content)
-		if ready > 0 or Game.state.meeting != null:
-			var db := Style.panel(Style.STAMP_RED, 6)
-			db.name = "dialog-ready"
-			db.position = Vector2(b.size.x - 60, 20)
-			db.add_child(Style.label(T.t("dialog.recording") if Game.state.meeting != null else str(ready), Style.form(true), 18, Style.PAPER_LIGHT, false))
-			db.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(db)
-	if v == "inbox":
-		var unread := Cipher.unread_mail(Game.state, Game.content).size() + Decisions.pending(Game.state, Game.content).size() + (1 if Dangle.open(Game.state) else 0)
-		if unread > 0:
-			var badge := Style.panel(Style.STAMP_RED, 6)
-			badge.name = "inbox-unread"
-			badge.position = Vector2(b.size.x - 44, 66)
-			badge.add_child(Style.label(str(unread), Style.form(true), 20, Style.PAPER_LIGHT, false))
-			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(badge)
-	if v == "evidence":
-		var left: int = Evidence.open_count(Game.state, Game.content)
-		if left > 0:
-			var eb := Style.panel(Style.STAMP_RED, 6)
-			eb.name = "evidence-new"
-			eb.position = Vector2(b.size.x - 44, 20)
-			eb.add_child(Style.label(str(left), Style.form(true), 20, Style.PAPER_LIGHT, false))
-			eb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(eb)
-	# Бумажный ярлык с названием и клавишей.
-	var tag := Style.panel(Style.PAPER_LIGHT, 4)
-	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var badge := badge_for(Game.state, Game.content, v)
+	if not badge.is_empty():
+		var bp := Style.panel(badge.color, 6)
+		bp.name = badge.name
+		var pos_map := {"mice": Vector2(b.size.x - 60, 24), "cipher": Vector2(b.size.x - 52, 20),
+			"dialog": Vector2(b.size.x - 68, 20), "inbox": Vector2(b.size.x - 44, 66),
+			"evidence": Vector2(b.size.x - 44, 20), "map": Vector2(b.size.x - 54, 22),
+			"finance": Vector2(b.size.x - 48, 22), "counterintel": Vector2(b.size.x - 48, 20)}
+		bp.position = pos_map.get(v, Vector2(b.size.x - 52, 20))
+		bp.add_child(Style.label(badge.text, Style.form(true), 18 if badge.text.length() > 2 else 20, Style.PAPER_LIGHT, false))
+		bp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(bp)
 	var h := Style.hbox(8)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(Style.label(T.t(_key(v, "name")), Style.form(), 15, Style.INK, false))
@@ -309,6 +380,22 @@ class SogMarks extends Control:
 			var p: Vector2 = pts[i] * size
 			draw_line(p - Vector2(9, 9), p + Vector2(9, 9), Color("#c0281c"), 4)
 			draw_line(p + Vector2(9, -9), p + Vector2(-9, 9), Color("#c0281c"), 4)
+
+
+## Сигнальная лампочка/стикер повышенного риска на предмете стола (уровень 1 — охра, 2 — красный).
+class RiskLamp extends Control:
+	var tier := 0
+	func _init(t: int, pos: Vector2) -> void:
+		tier = t
+		position = pos
+		size = Vector2(20, 20)
+		z_index = 1
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var c := Style.THREAD_RED if tier >= 2 else Style.OCHRE
+		draw_circle(Vector2(10, 10), 9, Color(c, 0.3))
+		draw_circle(Vector2(10, 10), 5.5, c)
+		draw_arc(Vector2(10, 10), 6.0, 0, TAU, 16, Color(Style.PAPER_LIGHT, 0.7), 1.2)
 
 
 ## Приколотые карточки досье на пробковой доске (по числу установленных целей).

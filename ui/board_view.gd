@@ -11,6 +11,9 @@ const CHANNELS := ["false_flag", "true_flag", "contactless", "indirect"]
 const RED_LINE := 0.5
 
 
+static var _expanded_pin := ""
+
+
 static func build() -> Control:
 	var s: Dictionary = Game.state
 	var root := Control.new()
@@ -27,12 +30,6 @@ static func build() -> Control:
 		root.add_child(cork)
 	root.add_child(_stack())
 	root.add_child(_dossiers())
-	if Game.last_error != "" and Game.view == "mice":
-		var msg := Style.panel(Color(Style.STAMP_RED, 0.9), 8)
-		msg.name = "board-message"
-		msg.position = Vector2(400, 690)
-		msg.add_child(Style.label(Game.last_error, Style.mono(), 14, Style.PAPER_LIGHT))
-		root.add_child(msg)
 	if Game.board_analysis != "" and s.targets.has(Game.board_analysis):
 		var ats: Dictionary = s.targets[Game.board_analysis]
 		if not ats.recruited and not ats.lost and not Campaign.analysis_state(s, Game.board_analysis).approved:
@@ -115,15 +112,28 @@ class ClueCard extends PanelContainer:
 		return {"clue_id": clue_id}
 
 
-## Ячейка досье: принимает выбранную или перетащенную улику.
+## Ячейка досье: принимает выбранную или перетащенную улику с откликом при наведении.
 class DropZone extends PanelContainer:
 	var target_id := ""
 	var axis := ""
+	var _normal_sb: StyleBoxFlat = null
+	var _hover_sb: StyleBoxFlat = null
 
 	func _init(p_target: String, p_axis: String) -> void:
 		target_id = p_target
 		axis = p_axis
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	func set_boxes(normal_sb: StyleBoxFlat, hover_sb: StyleBoxFlat) -> void:
+		_normal_sb = normal_sb
+		_hover_sb = hover_sb
+		add_theme_stylebox_override("panel", _normal_sb)
+		mouse_entered.connect(func():
+			if _hover_sb != null:
+				add_theme_stylebox_override("panel", _hover_sb))
+		mouse_exited.connect(func():
+			if _normal_sb != null:
+				add_theme_stylebox_override("panel", _normal_sb))
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and Game.board_selected != "":
@@ -170,6 +180,7 @@ static func _dossiers() -> Control:
 static func _dossier(t: Dictionary, ts: Dictionary) -> Control:
 	var s: Dictionary = Game.state
 	var an := Campaign.analysis_state(s, t.target_id)
+	var can_edit: bool = not an.approved and not ts.recruited and not ts.lost
 	var p := Style.panel(Style.PAPER_LIGHT, 16)
 	p.name = "dossier-" + t.target_id
 	var sb: StyleBoxFlat = p.get_theme_stylebox("panel")
@@ -211,20 +222,50 @@ static func _dossier(t: Dictionary, ts: Dictionary) -> Control:
 		row.add_child(_axis_cell(t, axis))
 	v.add_child(row)
 
-	# Общее поле досье: улики, которые устанавливают цель, но не говорят о мотиве.
+	# Общее поле досье: улики, устанавливающие цель, + список всех приколотых сведений с текстом и снятием.
+	var has_sel := Game.board_selected != ""
 	var general := DropZone.new(t.target_id, "")
 	general.name = "drop-%s-general" % t.target_id
-	general.add_theme_stylebox_override("panel", Style.box(Color(0, 0, 0, 0.04), Color("#8a8578"), 1, 0, 8))
+	general.set_boxes(
+		Style.box(Color(Style.OCHRE, 0.14) if has_sel else Color(0, 0, 0, 0.04), Style.OCHRE_DARK if has_sel else Color("#8a8578"), 1, 0, 8),
+		Style.box(Color(Style.OCHRE, 0.24), Style.THREAD_RED, 1, 0, 8))
 	var gv := Style.vbox(4)
-	gv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gv.add_child(Style.label(T.t("board.general"), Style.form(true), 13, Color(Style.INK, 0.7)))
-	var chips: Array = []
-	for pin in s.pinned:
-		if pin.target_id == t.target_id:
-			chips.append(("%s — %s" % [T.t("mice.axis.%s.short" % pin.axis), T.loc(Campaign.clue_by_id(Game.content, pin.clue_id).title)]) if pin.axis != "" else T.loc(Campaign.clue_by_id(Game.content, pin.clue_id).title))
-	var pinned_l := Style.para(("• " + "\n• ".join(chips)) if not chips.is_empty() else T.t("board.dropHere"), 470, Style.mono(), 12, Style.INK)
-	pinned_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gv.add_child(pinned_l)
+	gv.add_child(Style.label(T.t("board.general"), Style.form(true), 13, Color(Style.INK, 0.72)))
+	var target_pins: Array = s.pinned.filter(func(pin): return pin.target_id == t.target_id)
+	if target_pins.is_empty():
+		var empty_l := Style.para(T.t("board.dropHere"), 470, Style.mono(), 12, Color(Style.INK, 0.72))
+		empty_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gv.add_child(empty_l)
+	else:
+		for pin in target_pins:
+			var cl := Campaign.clue_by_id(Game.content, pin.clue_id)
+			var title_s := ("%s — %s" % [T.t("mice.axis.%s.short" % pin.axis), T.loc(cl.title)]) if pin.axis != "" else T.loc(cl.title)
+			var pin_key := "%s|%s|%s" % [t.target_id, pin.clue_id, pin.axis]
+			var expanded := _expanded_pin == pin_key
+			var prow := Style.hbox(6)
+			var pb := Style.button("• " + title_s, "pinned-%s-%s" % [t.target_id, pin.clue_id], Style.INK, Color(Style.OCHRE, 0.14) if expanded else Color(0, 0, 0, 0), Color(Style.INK, 0.2), 12)
+			pb.tooltip_text = T.loc(cl.text)
+			pb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			pb.custom_minimum_size.x = 384 if can_edit else 468
+			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pb.pressed.connect(func():
+				if Game.board_selected != "":
+					Game.pin_clue(Game.board_selected, t.target_id, "")
+					return
+				_expanded_pin = "" if _expanded_pin == pin_key else pin_key
+				Game.sfx("click")
+				Game.changed.emit())
+			prow.add_child(pb)
+			if can_edit:
+				var ub := Style.button("Снять", "unpin-%s-%s" % [t.target_id, pin.clue_id], Style.STAMP_RED, Color(0, 0, 0, 0), Color(Style.STAMP_RED, 0.45), 12)
+				ub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				ub.pressed.connect(Game.unpin_clue.bind(pin.clue_id, t.target_id, pin.axis))
+				prow.add_child(ub)
+			gv.add_child(prow)
+			if expanded:
+				var full_txt := Style.para(T.loc(cl.text), 460, Style.mono(), 12, Color(Style.INK, 0.85))
+				full_txt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				gv.add_child(full_txt)
 	general.add_child(gv)
 	v.add_child(general)
 
@@ -235,30 +276,70 @@ static func _dossier(t: Dictionary, ts: Dictionary) -> Control:
 	v.add_child(intu)
 
 	var actions := Style.hbox(8)
-	if not an.approved and not ts.recruited and not ts.lost:
-		var ab := Style.paper_button(T.t("board.analysis"), "analysis-" + t.target_id)
+	if can_edit:
+		var pins_n := Campaign.pinned_clue_count(s, t.target_id)
+		var ab_label := "%s (%d/%d)" % [T.t("board.analysis").trim_suffix("…"), pins_n, ContentRules.THREE_CLUES]
+		var ab := Style.button(ab_label, "analysis-" + t.target_id, Style.PAPER_LIGHT if pins_n >= ContentRules.THREE_CLUES else Style.INK,
+			Style.INK if pins_n >= ContentRules.THREE_CLUES else Color(0, 0, 0, 0), Style.INK)
 		ab.pressed.connect(Game.open_analysis.bind(t.target_id))
 		actions.add_child(ab)
-	# Встреча — выход в город: назначается на оперативной карте.
-	if an.approved and Meeting.meet_error(s, Game.content, t.target_id, true) == "":
-		var mb := Style.paper_button(T.t("board.meetMap"), "meet-" + t.target_id)
-		mb.pressed.connect(Game.open.bind("map"))
-		actions.add_child(mb)
+	# Встреча — выход в город: назначается на оперативной карте (сразу выбирая нужный выход).
+	if an.approved and not ts.recruited and not ts.lost:
+		var dlg := Meeting.dialog_for(Game.content, t.target_id)
+		var contact_op := _contact_op_for(s, t.target_id)
+		if not dlg.is_empty() and Meeting.meet_error(s, Game.content, t.target_id, true) == "":
+			var exit_id := Meeting.exit_id(dlg.dialog_id)
+			var is_planned: bool = s.planned_ops.has(exit_id)
+			var mb_txt := T.t("sdr.planned") if is_planned else T.t("board.meetMap")
+			var mb := Style.paper_button(mb_txt, "meet-" + t.target_id)
+			if s.phase != "day" and not is_planned:
+				mb.tooltip_text = T.t("dialog.meetOnMap")
+			mb.pressed.connect(func():
+				if s.phase == "day" and not is_planned:
+					Game.open_map_for(exit_id)
+				else:
+					Game.open("map"))
+			actions.add_child(mb)
+		elif not contact_op.is_empty():
+			var is_planned: bool = s.planned_ops.has(contact_op.op_id)
+			var cb := Style.paper_button(T.t("sdr.planned") if is_planned else (T.t("sdr.backToMap") + ": " + T.loc(contact_op.title)), "contact-" + t.target_id)
+			cb.pressed.connect(func():
+				if s.phase == "day" and not is_planned:
+					Game.open_map_for(contact_op.op_id)
+				else:
+					Game.open("map"))
+			actions.add_child(cb)
 	if actions.get_child_count() > 0:
 		v.add_child(actions)
 	p.add_child(v)
 	return p
 
 
+static func _contact_op_for(s: Dictionary, target_id: String) -> Dictionary:
+	for op in Campaign.available_ops(s, Game.content):
+		if str(op.get("contact_target_id", "")) == target_id:
+			return op
+	for op_id in s.planned_ops:
+		var op := Campaign.op_by_id(Game.content, op_id)
+		if str(op.get("contact_target_id", "")) == target_id:
+			return op
+	return {}
+
+
 static func _axis_cell(t: Dictionary, axis: String) -> Control:
 	var s: Dictionary = Game.state
 	var k := Campaign.axis_knowledge(s, Game.content, t.target_id, axis)
 	var n := Campaign.axis_pin_count(s, t.target_id, axis)
+	var has_sel := Game.board_selected != ""
 	var cell := DropZone.new(t.target_id, axis)
 	cell.name = "drop-%s-%s" % [t.target_id, axis]
 	cell.set_meta("knowledge", k)
-	var border: Color = {"unknown": Color("#8a8578"), "hypothesis": Style.OCHRE_DARK, "confirmed": Style.THREAD_RED}[k]
-	cell.add_theme_stylebox_override("panel", Style.box(Color(0, 0, 0, 0.03), border, 3 if k == "confirmed" else 1, 0, 6))
+	var border: Color = {"unknown": Style.OCHRE_DARK if has_sel else Color("#8a8578"), "hypothesis": Style.OCHRE_DARK, "confirmed": Style.THREAD_RED}[k]
+	var bg := Color(Style.OCHRE, 0.16) if has_sel else Color(0, 0, 0, 0.03)
+	var bw := 3 if k == "confirmed" else 1
+	cell.set_boxes(
+		Style.box(bg, border, bw, 0, 6),
+		Style.box(Color(Style.OCHRE, 0.25), Style.THREAD_RED, bw, 0, 6))
 	cell.custom_minimum_size = Vector2(117, 92)
 	cell.tooltip_text = T.t("mice.axis." + axis)
 	var cv := Style.vbox(0)
@@ -303,6 +384,7 @@ static func _analysis_panel(target_id: String) -> Control:
 	p.name = "analysis-panel"
 	p.position = Vector2(300, 32)
 	p.size = Vector2(936, 692)
+	Style.paper(p, "form")
 	var sc := ScrollContainer.new()
 	sc.set_meta("scroll_key", "analysis-" + target_id)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -314,7 +396,30 @@ static func _analysis_panel(target_id: String) -> Control:
 	head.add_child(Style.label(T.t("board.analysisTitle", {"name": T.loc(t.name)}).to_upper(), Style.form(true), 24, Style.INK))
 	v.add_child(head)
 	var pins := Campaign.pinned_clue_count(s, target_id)
-	v.add_child(Style.para(T.t("board.analysisIntro", {"n": pins}), 880, Style.mono(), 13, Color(Style.INK, 0.8)))
+	v.add_child(Style.para(T.t("board.analysisIntro", {"n": pins}), 864, Style.mono(), 13, Color(Style.INK, 0.8)))
+
+	# Компактная сводка досье прямо в окне заключения (не нужно закрывать окно, чтобы свериться).
+	var summary := Style.panel(Color(Style.INK, 0.06), 10, Color(Style.INK, 0.25), 1)
+	var sv := Style.vbox(4)
+	var m_parts: Array = []
+	for a in AXES:
+		var ak := Campaign.axis_knowledge(s, Game.content, target_id, a)
+		if ak == "confirmed":
+			m_parts.append("%s: %s (%d)" % [T.t("mice.axis." + a), T.t("board.strength." + strength(int(t.mice_profile[a].true_value))), int(t.mice_profile[a].true_value)])
+		elif ak == "hypothesis":
+			m_parts.append("%s: %d/3" % [T.t("mice.axis." + a), Campaign.axis_pin_count(s, target_id, a)])
+	if not m_parts.is_empty():
+		sv.add_child(Style.para("Мотивы в деле: " + " · ".join(m_parts), 840, Style.form(true), 14, Style.INK))
+	var pin_lines: Array = []
+	for pin in s.pinned:
+		if pin.target_id == target_id:
+			var cl := Campaign.clue_by_id(Game.content, pin.clue_id)
+			pin_lines.append("• %s — %s" % [T.loc(cl.title), T.loc(cl.text)])
+	if not pin_lines.is_empty():
+		sv.add_child(Style.para("\n".join(pin_lines), 840, Style.mono(), 12, Color(Style.INK, 0.85)))
+	if sv.get_child_count() > 0:
+		summary.add_child(sv)
+		v.add_child(summary)
 
 	var groups := [
 		["axis", T.t("board.fieldAxis"), AXES.map(func(a): return [a, "%s — %s" % [T.t("mice.axis.%s.short" % a), T.t("mice.axis." + a)]])],
@@ -339,19 +444,20 @@ static func _analysis_panel(target_id: String) -> Control:
 		res.name = "analysis-result"
 		v.add_child(res)
 
-	var actions := Style.hbox(10)
+	var actions := Style.flow(10)
 	var submit := Style.paper_button(T.t("board.submit"), "analysis-submit")
 	submit.disabled = pins < ContentRules.THREE_CLUES or not (form.has("axis") and form.has("access") and form.has("channel"))
 	submit.pressed.connect(func():
 		Game.dispatch({"type": "submit_analysis", "target_id": target_id, "axis": Game.board_form.get("axis", ""), "access": Game.board_form.get("access", ""), "channel": Game.board_form.get("channel", "")})
 		if Campaign.analysis_state(Game.state, target_id).approved:
+			Game.board_forms.erase(target_id)
 			Game.open_analysis(""))
 	actions.add_child(submit)
 	var hint := Style.paper_button(T.t("board.hintButton", {"n": an.hint_level}), "analysis-hint")
 	hint.disabled = an.hint_level >= 3
 	hint.pressed.connect(Game.dispatch.bind({"type": "use_hint", "target_id": target_id}))
 	actions.add_child(hint)
-	var close := Style.paper_button(T.t("board.close"), "analysis-close")
+	var close := Style.paper_button("%s  [Esc]" % T.t("board.close"), "analysis-close")
 	close.pressed.connect(Game.open_analysis.bind(""))
 	actions.add_child(close)
 	v.add_child(actions)
@@ -359,7 +465,7 @@ static func _analysis_panel(target_id: String) -> Control:
 	var ab := Campaign.analysis_costs(Game.content)
 	if int(ab.rejected_trust) != 0 or int(ab.rejected_pressure) != 0 or int(ab.answer_hint_trust) != 0:
 		var cost := Style.para(T.t("board.cost", {"trust": -int(ab.rejected_trust), "pressure": int(ab.rejected_pressure),
-			"hint": -int(ab.answer_hint_trust)}), 880, Style.mono(), 13, Color(Style.INK, 0.8))
+			"hint": -int(ab.answer_hint_trust)}), 864, Style.mono(), 13, Color(Style.INK, 0.8))
 		cost.name = "analysis-cost"
 		v.add_child(cost)
 	if pins < ContentRules.THREE_CLUES:
@@ -369,11 +475,11 @@ static func _analysis_panel(target_id: String) -> Control:
 	if an.hint_level > 0:
 		var hv := Style.vbox(4)
 		hv.name = "analysis-hints"
-		hv.add_child(Style.para("1. " + T.loc(t.analysis.hint), 880, Style.mono(), 13, Style.INK))
+		hv.add_child(Style.para("1. " + T.loc(t.analysis.hint), 864, Style.mono(), 13, Style.INK))
 		if an.hint_level >= 2:
-			hv.add_child(Style.para("2. " + _document_hint(t), 880, Style.mono(), 13, Style.INK))
+			hv.add_child(Style.para("2. " + _document_hint(t), 864, Style.mono(), 13, Style.INK))
 		if an.hint_level >= 3:
-			hv.add_child(Style.para("3. " + T.t("board.hintAnswer", {"axis": T.t("mice.axis." + t.analysis.leading_axis)}), 880, Style.mono(), 13, Style.INK))
+			hv.add_child(Style.para("3. " + T.t("board.hintAnswer", {"axis": T.t("mice.axis." + t.analysis.leading_axis)}), 864, Style.mono(), 13, Style.INK))
 		v.add_child(hv)
 	sc.add_child(v)
 	p.add_child(sc)

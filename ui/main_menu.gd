@@ -122,6 +122,7 @@ static func _page(page: String) -> Control:
 	var p := PanelContainer.new()
 	p.name = "menu-page"
 	p.add_theme_stylebox_override("panel", sb)
+	Style.paper(p, "form")
 	var v := Style.vbox(10)
 	v.custom_minimum_size.x = PAPER_W - 96
 	Overlays._title(v, T.t("menu.page." + page), T.t("menu.stamp"))
@@ -142,6 +143,7 @@ static func _page(page: String) -> Control:
 				pl.name = "about-difficulty-" + lv
 				v.add_child(pl)
 	var back := Style.paper_button("%s  [Esc]" % T.t("menu.back"), "menu-back")
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(Game.set_menu_page.bind(""))
 	v.add_child(back)
 	p.add_child(v)
@@ -177,6 +179,10 @@ static func _load_page(v: VBoxContainer) -> void:
 	var st = Game.storage
 	var any := false
 	v.add_child(Overlays._h3(T.t("saves.manual")))
+	var qs := Game.slot_info(Game.QUICKSAVE)
+	if not qs.is_empty():
+		any = true
+		v.add_child(_load_row(Game.QUICKSAVE, "[F5]   %s" % Overlays._slot_label(qs)))
 	for i in Saves.MANUAL_SLOTS.size():
 		var slot: String = Saves.MANUAL_SLOTS[i]
 		var info := Game.slot_info(slot)
@@ -194,15 +200,16 @@ static func _load_page(v: VBoxContainer) -> void:
 	if not any:
 		v.add_child(Style.label(T.t("menu.noSaves"), Style.mono(), 14, Style.INK))
 	if Game.menu_error != "":
-		v.add_child(Style.label(Game.menu_error, Style.mono(), 14, Style.STAMP_RED))
+		v.add_child(Style.para(Game.menu_error, PAPER_W - 96, Style.mono(), 14, Style.STAMP_RED))
 
 
 static func _load_row(slot: String, text: String) -> Control:
 	var row := Style.hbox(12)
-	var l := Style.label(text, Style.mono(), 14, Style.INK)
+	var l := Style.para(text, PAPER_W - 230, Style.mono(), 14, Style.INK)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(l)
 	var b := Style.paper_button(T.t("saves.load"), "menu-load-" + slot)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(Game.menu_load.bind(slot))
 	row.add_child(b)
 	return row

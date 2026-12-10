@@ -18,6 +18,15 @@ static func build() -> Control:
 	root.add_child(ModuleView.header(T.t("module.evidence.name"), T.t("evidence.note")))
 	var items: Array = Evidence.arrived(s, c)
 	items.reverse()  # свежие сверху
+	# Недоосмотренные предметы — вверху списка.
+	var unfinished: Array = []
+	var finished: Array = []
+	for it in items:
+		if _left_to_find(it, Evidence.record(s, it.item_id)) > 0:
+			unfinished.append(it)
+		else:
+			finished.append(it)
+	items = unfinished + finished
 	var cur := Evidence.by_id(c, Game.evidence_selected)
 	if cur.is_empty() or not items.has(cur):
 		cur = items[0] if not items.is_empty() else {}
@@ -71,24 +80,27 @@ static func _item(s: Dictionary, it: Dictionary) -> Control:
 	v.custom_minimum_size.x = RIGHT_W
 	v.add_child(Style.label(T.t("evidence.kind." + it.kind).to_upper() + " · " + T.loc(it.source), Style.form(), 14, Color(Style.PAPER, 0.7)))
 	v.add_child(Style.label(T.loc(it.title), Style.form(true), 26, Style.PAPER_LIGHT))
-	# Стороны предмета: перевернуть.
+	# Стороны предмета: перевернуть (стрелки или клавиша F).
 	var tabs := Style.hbox(8)
 	for i in it.sides.size():
 		var on: bool = i == side_i
-		var tb := Style.button(T.loc(it.sides[i].title), "evidence-side-%d" % i, Style.INK if on else Style.PAPER, Style.PAPER if on else Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 14)
+		var sd: Dictionary = it.sides[i]
+		var total_d: int = sd.details.size()
+		var tried_d: int = sd.details.filter(func(x): return r.tried.has(x.detail_id)).size()
+		var tb := Style.button("%s (%d/%d)" % [T.loc(sd.title), tried_d, total_d], "evidence-side-%d" % i,
+			Style.INK if on else Style.PAPER, Style.PAPER if on else Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 14)
 		tb.pressed.connect(Game.set_evidence_side.bind(i))
 		tabs.add_child(tb)
 	v.add_child(tabs)
 	# Сам предмет: фото стороны (если есть) с местами деталей, иначе — карточка «бумаги» с текстом.
-	# С фото — две колонки: снимок слева, вопрос «Что здесь важно?» и детали справа (всё на одном
-	# экране, без прокрутки). Без фото — бумага во всю ширину, детали под ней.
 	var img_path := "res://assets/art/evidence/%s.webp" % side.get("image", "")
 	var dw := RIGHT_W
 	var dv := v
+	var spots := {}
 	if str(side.get("image", "")) != "" and ResourceLoader.exists(img_path):
 		var cols := Style.hbox(20)
 		var pv := Style.vbox(10)
-		pv.add_child(_photo(it, side, r, Style.tex(img_path)))
+		pv.add_child(_photo(it, side, r, Style.tex(img_path), spots))
 		if not side.get("overlay", false):
 			pv.add_child(Style.para(T.loc(side.text), PHOTO_W - 10, Style.serif(false, true), 16, Color(Style.PAPER, 0.8)))
 		cols.add_child(pv)
@@ -106,11 +118,15 @@ static func _item(s: Dictionary, it: Dictionary) -> Control:
 		paper.add_child(pt)
 		v.add_child(paper)
 	dv.add_child(Style.label(T.t("evidence.pick"), Style.form(true), 15, Color(Style.PAPER, 0.85)))
+	var found_clue := false
 	for d in side.details:
-		var tried: bool = r.tried.has(d.detail_id)
-		var found: bool = r.found.has(d.detail_id)
+		var did: String = d.detail_id
+		var tried: bool = r.tried.has(did)
+		var found: bool = r.found.has(did)
+		if found and String(d.get("clue_id", "")) != "":
+			found_clue = true
 		var mark := T.t("evidence.found") if found else (T.t("evidence.nothing") if tried else "")
-		var b := Style.button(T.loc(d.label) + mark, "evidence-detail-" + d.detail_id,
+		var b := Style.button(T.loc(d.label) + mark, "evidence-detail-" + did,
 			Style.INK if found else Style.PAPER, Color("#e9c46a") if found else Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 15)
 		b.disabled = tried
 		# Осмотренная деталь неактивна, но читается: найденная — тёмным по жёлтому.
@@ -119,12 +135,28 @@ static func _item(s: Dictionary, it: Dictionary) -> Control:
 			b.add_theme_stylebox_override("disabled", Style.box(Color("#e9c46a"), Color(Style.PAPER, 0.5), 1, 0, 8))
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.custom_minimum_size.x = dw
-		b.pressed.connect(Game.dispatch.bind({"type": "inspect_detail", "item_id": it.item_id, "detail_id": d.detail_id}))
+		b.pressed.connect(Game.dispatch.bind({"type": "inspect_detail", "item_id": it.item_id, "detail_id": did}))
+		# Кросс-подсветка между кнопкой детали и областью на снимке.
+		if spots.has(did) and not tried:
+			var sp_info: Dictionary = spots[did]
+			var sp_btn: Button = sp_info.btn
+			var sp_norm: StyleBox = sp_info.normal
+			var sp_hov: StyleBox = sp_info.hover
+			var btn_norm: StyleBox = b.get_theme_stylebox("normal")
+			var btn_hov: StyleBox = Style.box(Color(Style.OCHRE, 0.22), Color("#e9c46a"), 2, 0, 8)
+			b.mouse_entered.connect(func(): sp_btn.add_theme_stylebox_override("normal", sp_hov))
+			b.mouse_exited.connect(func(): sp_btn.add_theme_stylebox_override("normal", sp_norm))
+			sp_btn.mouse_entered.connect(func(): b.add_theme_stylebox_override("normal", btn_hov))
+			sp_btn.mouse_exited.connect(func(): b.add_theme_stylebox_override("normal", btn_norm))
 		dv.add_child(b)
 		if tried:
 			var note := Style.para(T.loc(d.note), dw - 20, Style.serif(false, true), 15, Color("#f0d9a0") if found else Color(Style.PAPER, 0.65))
-			note.name = "evidence-note-" + d.detail_id
+			note.name = "evidence-note-" + did
 			dv.add_child(note)
+	if found_clue and Game.act() >= Modules.unlock_act("mice"):
+		var to_board := Style.button("К доске мотивов [2]", "evidence-to-board", Style.INK, Style.PAPER, Style.PAPER, 14)
+		to_board.pressed.connect(Game.open.bind("mice"))
+		dv.add_child(to_board)
 	sc.add_child(v)
 	return sc
 
@@ -135,7 +167,7 @@ const PHOTO_H := 560.0
 const PHOTO_W := 620.0
 
 
-static func _photo(it: Dictionary, side: Dictionary, r: Dictionary, tex: Texture2D) -> Control:
+static func _photo(it: Dictionary, side: Dictionary, r: Dictionary, tex: Texture2D, spots := {}) -> Control:
 	var ts := tex.get_size()
 	var sc := minf((PHOTO_W - 16) / ts.x, PHOTO_H / ts.y)  # 16 — белые поля фотографии
 	var size := ts * sc
@@ -162,12 +194,24 @@ static func _photo(it: Dictionary, side: Dictionary, r: Dictionary, tex: Texture
 	frame.add_child(pic)
 	var tr: Array = side.get("text_rect", [])
 	if side.get("overlay", false) and tr.size() == 4:
-		# Лицевая сторона — печать, оборот и надписи — от руки (курсив).
+		# Лицевая сторона — печать, оборот и надписи — от руки (курсив). Автоподбор кегля под рамку при 130%.
 		var hand: bool = it.sides.find(side) > 0
-		var lbl := Style.para(T.loc(side.text), size.x * tr[2], Style.serif(false, hand), 17, Style.INK if not hand else Color("#2c3e66"))
+		var box_w: float = size.x * tr[2]
+		var box_h: float = size.y * tr[3]
+		var font: Font = Style.serif(false, hand)
+		var txt := T.loc(side.text)
+		var fs_px: int = Style.fs(17)
+		while fs_px > 11:
+			var est_lines := ceili(font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_px).x / maxf(40.0, box_w * 0.88))
+			if est_lines * (fs_px + 5) <= box_h:
+				break
+			fs_px -= 1
+		var lbl := Style.para(txt, box_w, font, 17, Style.INK if not hand else Color("#2c3e66"))
+		lbl.add_theme_font_size_override("font_size", fs_px)
 		lbl.name = "evidence-overlay"
 		lbl.position = pic.position + Vector2(size.x * tr[0], size.y * tr[1])
-		lbl.custom_minimum_size = Vector2(size.x * tr[2], size.y * tr[3])
+		lbl.custom_minimum_size = Vector2(box_w, box_h)
+		lbl.size = Vector2(box_w, box_h)
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		frame.add_child(lbl)
@@ -183,9 +227,9 @@ static func _photo(it: Dictionary, side: Dictionary, r: Dictionary, tex: Texture
 		hb.tooltip_text = T.loc(d.label)
 		hb.position = pic.position + Vector2(size.x * rc[0], size.y * rc[1])
 		hb.size = Vector2(size.x * rc[2], size.y * rc[3])
-		var col := Color("#e9c46a") if found else (Color(Style.PAPER, 0.45) if tried else Color(0, 0, 0, 0))
-		var normal := Style.box(Color(0, 0, 0, 0), col, 3 if found else 2, 0, 0)
-		var hover := Style.box(Color(1, 0.95, 0.75, 0.12), Color("#e9c46a"), 2, 0, 0)
+		var col := Color("#e9c46a") if found else (Color(Style.PAPER, 0.45) if tried else Color(Style.PAPER, 0.25))
+		var normal := Style.box(Color(0, 0, 0, 0), col, 3 if found else (2 if tried else 1), 0, 0)
+		var hover := Style.box(Color(1, 0.95, 0.75, 0.16), Color("#e9c46a"), 2, 0, 0)
 		for st in ["normal", "disabled", "focus"]:
 			hb.add_theme_stylebox_override(st, normal)
 		hb.add_theme_stylebox_override("hover", hover if not tried else normal)
@@ -194,4 +238,5 @@ static func _photo(it: Dictionary, side: Dictionary, r: Dictionary, tex: Texture
 		hb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not tried else Control.CURSOR_ARROW
 		hb.pressed.connect(Game.dispatch.bind({"type": "inspect_detail", "item_id": it.item_id, "detail_id": d.detail_id}))
 		frame.add_child(hb)
+		spots[d.detail_id] = {"btn": hb, "normal": normal, "hover": hover}
 	return holder

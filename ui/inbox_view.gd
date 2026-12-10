@@ -14,12 +14,12 @@ const FOLDER_KINDS := {
 }
 
 
-static func in_folder(folder: String, d: Dictionary, s: Dictionary) -> bool:
+static func in_folder(folder: String, d: Dictionary, s: Dictionary, chunks = null) -> bool:
 	match folder:
 		"all":
 			return true
 		"new":
-			return not s.read_cables.has(d.cable_id) or _awaits(d, s)
+			return not s.read_cables.has(d.cable_id) or not quiet(d, s, chunks)
 		"decisions":
 			return _awaits(d, s)
 		"tasks":
@@ -56,6 +56,35 @@ static func received_text(s: Dictionary, d: Dictionary) -> String:
 	return "%s, %02d:%02d" % [Fmt.date(r.date), r.hour, r.minute]
 
 
+static func _card_btn(name_id: String, bg: Color, border: Color, cur: bool, meta_text: String, title_text: String, bold: bool, on_press: Callable) -> Button:
+	var b := Button.new()
+	b.name = name_id
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var sb := Style.box(bg, border, 0, 0, 10)
+	sb.border_width_left = 4
+	b.add_theme_stylebox_override("normal", sb)
+	var hov := sb.duplicate()
+	hov.bg_color = Color(bg, maxf(bg.a + 0.08, 0.24)) if cur else Color(bg.lightened(0.1), maxf(bg.a + 0.08, 0.2))
+	b.add_theme_stylebox_override("hover", hov)
+	b.add_theme_stylebox_override("pressed", hov)
+	b.pressed.connect(on_press)
+	var v := Style.vbox(2)
+	v.position = Vector2(14, 8)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ml := Style.para(meta_text, 390, Style.form(), 13, Color(Style.PAPER, 0.78))
+	ml.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(ml)
+	var tl := Style.para(title_text, 390, Style.form(bold), 17, Style.PAPER)
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(tl)
+	b.add_child(v)
+	var meta_h := Style.form().get_multiline_string_size(meta_text, HORIZONTAL_ALIGNMENT_LEFT, 390, Style.fs(13)).y
+	var title_h := Style.form(bold).get_multiline_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, 390, Style.fs(17)).y
+	b.custom_minimum_size = Vector2(420, maxf(64, meta_h + title_h + 24))
+	return b
+
+
 static func build() -> Control:
 	var s: Dictionary = Game.state
 	var root := Control.new()
@@ -79,10 +108,10 @@ static func build() -> Control:
 		received[d.cable_id] = Paperwork.received(s, Game.content, d, dates)
 	all_docs.sort_custom(func(a, b): return received[a.cable_id].key > received[b.cable_id].key)
 	var folder: String = Game.inbox_folder
-	var docs: Array = all_docs.filter(func(d): return in_folder(folder, d, s))
+	var docs: Array = all_docs.filter(func(d): return in_folder(folder, d, s, chunks))
 	var show_decisions := folder in ["all", "new", "decisions"]
 
-	# Ящики по темам: число — непрочитанные (и решения, которые ждут ответа).
+	# Ящики по темам: число — непрочитанные и ждущие действия (решения, задания, резолюции, письма, пакет).
 	var tabs := HFlowContainer.new()
 	tabs.name = "inbox-folders"
 	tabs.position = Vector2(28, 76)
@@ -90,20 +119,19 @@ static func build() -> Control:
 	tabs.custom_minimum_size.x = 440
 	tabs.add_theme_constant_override("h_separation", 6)
 	tabs.add_theme_constant_override("v_separation", 6)
-	# Счётчики ящиков — один проход по непрочитанным, решения и задания — по разу.
-	var unread_docs: Array = all_docs.filter(func(d): return not s.read_cables.has(d.cable_id))
+	var active_docs: Array = all_docs.filter(func(d): return not s.read_cables.has(d.cable_id) or not quiet(d, s, chunks))
 	var arrived_decisions: Array = Decisions.arrived(s, Game.content)
-	var waiting_decisions: int = arrived_decisions.filter(func(x): return not s.decisions.has(x.decision_id)).size()
+	var pending_decisions: Array = arrived_decisions.filter(func(x): return not s.decisions.has(x.decision_id))
+	var done_decisions: Array = arrived_decisions.filter(func(x): return s.decisions.has(x.decision_id))
+	var waiting_decisions: int = pending_decisions.size()
 	var open_tasks: int = CentreTasks.open_tasks(s, Game.content).size()
-	var letters_waiting: int = Family.waiting(s, Game.content).size()
+	var pkg_open: int = 1 if Dangle.open(s) else 0
 	for f in FOLDERS:
-		var n: int = unread_docs.filter(func(d): return in_folder(f, d, s)).size()
+		var n: int = active_docs.filter(func(d): return in_folder(f, d, s, chunks)).size()
 		if f in ["all", "new", "decisions"]:
-			n += waiting_decisions
+			n += waiting_decisions + pkg_open
 		if f in ["all", "new", "tasks"]:
 			n += open_tasks
-		if f == "letters":
-			n = maxi(n, letters_waiting)
 		var on: bool = f == folder
 		var label := T.t("inbox.folder." + f) + (" · %d" % n if n > 0 else "")
 		var tb := Style.button(label, "inbox-folder-" + f, Style.INK if on else Style.PAPER, Style.PAPER if on else Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 13)
@@ -119,6 +147,18 @@ static func build() -> Control:
 		tabs.add_child(mr)
 	root.add_child(tabs)
 
+	# Если справа пусто, но ждут срочные не-документы (пакет / решение / задание), показываем первый сразу.
+	var selected_id: String = Game.inbox_selected
+	if selected_id == "":
+		if pkg_open > 0:
+			selected_id = PackageView.ITEM
+		elif not pending_decisions.is_empty():
+			selected_id = pending_decisions[0].decision_id
+		else:
+			var otw := CentreTasks.open_tasks(s, Game.content)
+			if not otw.is_empty():
+				selected_id = otw[0].task_id
+
 	var scroll := ScrollContainer.new()
 	scroll.set_meta("scroll_key", "inbox-list-" + folder)
 	scroll.position = Vector2(28, 160)
@@ -133,70 +173,40 @@ static func build() -> Control:
 	# Пробный пакет «крота» — самым первым, пока ждёт решения.
 	if s.get("package") != null and show_decisions and (folder != "new" or Dangle.open(s)):
 		var open := Dangle.open(s)
-		var pb := Button.new()
-		pb.name = "package-item"
-		pb.focus_mode = Control.FOCUS_NONE
-		var psb := Style.box(Color(Style.STAMP_RED, 0.25 if Game.inbox_selected == PackageView.ITEM else 0.14), Style.STAMP_RED if open else Color(0, 0, 0, 0), 0, 0, 10)
-		psb.border_width_left = 4
-		for st in ["normal", "hover", "pressed"]:
-			pb.add_theme_stylebox_override(st, psb)
-		pb.pressed.connect(Game.select_document.bind(PackageView.ITEM))
-		var pv := Style.vbox(2)
-		pv.position = Vector2(14, 8)
-		pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pv.add_child(Style.label(T.t("package.waiting") if open else T.t("decision.done"), Style.form(), 13, Color(Style.PAPER, 0.75)))
-		pv.add_child(Style.para(T.loc(Dangle.config(Game.content).title), 390, Style.form(open), 17, Style.PAPER))
-		pb.add_child(pv)
-		pb.custom_minimum_size = Vector2(420, 64)
-		list.add_child(pb)
-	# Задания Центра — самыми первыми: открытые со сроком отмечены красным.
+		var cur_p: bool = selected_id == PackageView.ITEM
+		list.add_child(_card_btn("package-item", Color(Style.STAMP_RED, 0.28 if cur_p else 0.15),
+			Style.STAMP_RED if open else Color(0, 0, 0, 0), cur_p,
+			T.t("package.waiting") if open else T.t("decision.done"),
+			T.loc(Dangle.config(Game.content).title), open,
+			Game.select_document.bind(PackageView.ITEM)))
+	# Ждущие решения резидента — сразу наверху, чтобы не терялись под документами (они блокируют неделю).
+	for dec in (pending_decisions if show_decisions else []):
+		var on: bool = dec.decision_id == selected_id
+		list.add_child(_card_btn("decision-item-" + dec.decision_id, Color(Style.STAMP_RED, 0.28 if on else 0.16),
+			Style.STAMP_RED, on, T.t("decision.waiting"), T.loc(dec.title), true,
+			Game.select_document.bind(dec.decision_id)))
+	# Задания Центра — сразу под срочными решениями: открытые со сроком отмечены охрой.
 	if folder in ["all", "new", "tasks"]:
 		for t in Game.content.get("tasks", []):
 			var tst = s.get("tasks", {}).get(t.task_id)
 			if tst == null or (folder == "new" and tst.status != "open"):
 				continue
 			var open_t: bool = tst.status == "open"
-			var tb := Button.new()
-			tb.name = "task-item-" + t.task_id
-			tb.focus_mode = Control.FOCUS_NONE
-			var tsb := Style.box(Color(Style.OCHRE, 0.3 if t.task_id == Game.inbox_selected else 0.14), Style.OCHRE if open_t else Color(0, 0, 0, 0), 0, 0, 10)
-			tsb.border_width_left = 4
-			for stn in ["normal", "hover", "pressed"]:
-				tb.add_theme_stylebox_override(stn, tsb)
-			tb.pressed.connect(Game.select_document.bind(t.task_id))
-			var tv := Style.vbox(2)
-			tv.position = Vector2(14, 8)
-			tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			tv.add_child(Style.label(T.t("task.due", {"week": tst.due}) if open_t else T.t("task.status." + tst.status, {"n": tst.get("wrong", 0)}), Style.form(), 13, Color(Style.PAPER, 0.75)))
-			tv.add_child(Style.para(T.loc(t.title), 390, Style.form(open_t), 17, Style.PAPER))
-			tb.add_child(tv)
-			tb.custom_minimum_size = Vector2(420, 64)
-			list.add_child(tb)
-	# Старые документы — порциями по PAGE: сотни строк перестраивались бы на каждый щелчок.
+			var cur_t: bool = t.task_id == selected_id
+			list.add_child(_card_btn("task-item-" + t.task_id, Color(Style.OCHRE, 0.32 if cur_t else 0.14),
+				Style.OCHRE if open_t else Color(0, 0, 0, 0), cur_t,
+				T.t("task.due", {"week": tst.due}) if open_t else T.t("task.status." + tst.status, {"n": tst.get("wrong", 0)}),
+				T.loc(t.title), open_t,
+				Game.select_document.bind(t.task_id)))
+	# Документы — порциями по PAGE: сотни строк перестраивались бы на каждый щелчок.
 	var limit: int = maxi(PAGE, Game.inbox_limit)
-	var sel := docs.find(by_id.get(Game.inbox_selected, {}))
+	var sel := docs.find(by_id.get(selected_id, {}))
 	if sel >= limit:
 		limit = (sel / PAGE + 1) * PAGE  # открытый документ (по ссылке, из подсказки) виден в списке
 	var hidden := maxi(0, docs.size() - limit)
 	for d in docs.slice(0, limit):
 		var unread: bool = not s.read_cables.has(d.cable_id)
-		var cur: bool = d.cable_id == Game.inbox_selected
-		var b := Button.new()
-		b.name = "inbox-item-" + d.cable_id
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(420, 64)
-		var bg := Color(Style.PAPER, 0.22 if cur else 0.08)
-		var sb := Style.box(bg, Style.STAMP_RED if unread or _awaits(d, s) else Color(0, 0, 0, 0), 0, 0, 10)
-		sb.border_width_left = 4
-		b.add_theme_stylebox_override("normal", sb)
-		var hov := sb.duplicate()
-		hov.bg_color = Color(Style.PAPER, 0.16)
-		b.add_theme_stylebox_override("hover", hov)
-		b.add_theme_stylebox_override("pressed", hov)
-		b.pressed.connect(Game.select_document.bind(d.cable_id))
-		var v := Style.vbox(2)
-		v.position = Vector2(14, 8)
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var cur: bool = d.cable_id == selected_id
 		var left: int = chunks.get(d.cable_id, 0)
 		var r: Dictionary = received[d.cable_id]
 		var meta := "%s · %s, %02d:%02d" % [T.t("doc.kind." + d.kind), Fmt.date(r.date), r.hour, r.minute]
@@ -206,66 +216,46 @@ static func build() -> Control:
 			meta += " · " + T.t("inbox.awaits")
 		elif Paperwork.is_info(s, Game.content, d):
 			meta += " · " + T.t("inbox.info")
-		v.add_child(Style.label(meta, Style.form(), 13, Color(Style.PAPER, 0.7)))
-		var subj := Style.para(T.loc(d.subject), 390, Style.form(unread), 17, Style.PAPER)
-		subj.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(subj)
-		b.add_child(v)
-		# Высота по реальному числу строк темы (перенос по ширине 390).
-		var subj_h := Style.form(unread).get_multiline_string_size(T.loc(d.subject), HORIZONTAL_ALIGNMENT_LEFT, 390, Style.fs(17)).y
-		b.custom_minimum_size.y = maxf(64, subj_h + Style.fs(13) + 30)
-		list.add_child(b)
+		var needs_act: bool = unread or not quiet(d, s, chunks)
+		list.add_child(_card_btn("inbox-item-" + d.cable_id, Color(Style.PAPER, 0.24 if cur else 0.08),
+			Style.STAMP_RED if needs_act else Color(0, 0, 0, 0), cur, meta, T.loc(d.subject), unread,
+			Game.select_document.bind(d.cable_id)))
 	if hidden > 0:
 		var more := Style.button(T.t("inbox.more", {"n": mini(PAGE, hidden), "left": hidden}), "inbox-more", Color(Style.PAPER, 0.85), Color(0, 0, 0, 0.15), Color(Style.PAPER, 0.35), 13)
 		more.custom_minimum_size.x = 420
 		more.pressed.connect(Game.show_more_inbox.bind(limit + PAGE))
 		list.add_child(more)
-	# Решения резидента — в конце списка (так просил автор): ждущие решения отмечены красным.
-	for dec in (arrived_decisions if show_decisions else []):
-		var waiting: bool = not s.decisions.has(dec.decision_id)
-		if folder == "new" and not waiting:
-			continue
-		var on: bool = dec.decision_id == Game.inbox_selected
-		var db := Button.new()
-		db.name = "decision-item-" + dec.decision_id
-		db.focus_mode = Control.FOCUS_NONE
-		var dsb := Style.box(Color(Style.STAMP_RED, 0.25 if on else 0.14), Style.STAMP_RED if waiting else Color(0, 0, 0, 0), 0, 0, 10)
-		dsb.border_width_left = 4
-		db.add_theme_stylebox_override("normal", dsb)
-		db.add_theme_stylebox_override("hover", dsb)
-		db.add_theme_stylebox_override("pressed", dsb)
-		db.pressed.connect(Game.select_document.bind(dec.decision_id))
-		var dv := Style.vbox(2)
-		dv.position = Vector2(14, 8)
-		dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		dv.add_child(Style.label(T.t("decision.waiting") if waiting else T.t("decision.done"), Style.form(), 13, Color(Style.PAPER, 0.75)))
-		dv.add_child(Style.para(T.loc(dec.title), 390, Style.form(waiting), 17, Style.PAPER))
-		db.add_child(dv)
-		db.custom_minimum_size = Vector2(420, 64)
-		list.add_child(db)
+	# Уже принятые решения — в архивной части списка внизу.
+	if show_decisions and folder != "new":
+		for dec in done_decisions:
+			var on: bool = dec.decision_id == selected_id
+			list.add_child(_card_btn("decision-item-" + dec.decision_id, Color(Style.PAPER, 0.2 if on else 0.08),
+				Color(0, 0, 0, 0), on, T.t("decision.done"), T.loc(dec.title), false,
+				Game.select_document.bind(dec.decision_id)))
 	scroll.add_child(list)
 	root.add_child(scroll)
 
 	var reader := ScrollContainer.new()
-	reader.set_meta("scroll_key", "inbox-reader-" + Game.inbox_selected)  # новый документ — сверху
+	reader.name = "inbox-reader"
+	reader.set_meta("scroll_key", "inbox-reader-" + selected_id)  # новый документ — сверху
 	reader.position = Vector2(500, 76)
 	reader.size = Vector2(1010, 660)
 	var center := CenterContainer.new()
 	center.custom_minimum_size = Vector2(990, 0)
-	var cur_doc: Dictionary = by_id.get(Game.inbox_selected, {})
-	var cur_dec := Decisions.by_id(Game.content, Game.inbox_selected)
-	var cur_task := CentreTasks.by_id(Game.content, Game.inbox_selected)
+	var cur_doc: Dictionary = by_id.get(selected_id, {})
+	var cur_dec := Decisions.by_id(Game.content, selected_id)
+	var cur_task := CentreTasks.by_id(Game.content, selected_id)
 	if not cur_task.is_empty() and s.get("tasks", {}).has(cur_task.task_id):
 		center.add_child(TaskView.build(cur_task))
-	elif Game.inbox_selected == PackageView.ITEM and s.get("package") != null:
+	elif selected_id == PackageView.ITEM and s.get("package") != null:
 		center.add_child(PackageView.build())
 	elif not cur_dec.is_empty() and arrived_decisions.has(cur_dec):
 		center.add_child(DecisionView.build(cur_dec))
 	elif not cur_doc.is_empty() and s.delivered_cables.has(cur_doc.cable_id) and cur_doc.kind != "directive":
 		center.add_child(DocumentView.build(cur_doc))
 	else:
-		var has_unread := not Cipher.unread_mail(s, Game.content).is_empty()
-		center.add_child(Style.label(T.t("inbox.pick") if has_unread else T.t("inbox.allRead"), Style.mono(), 16, Color(Style.PAPER, 0.6)))
+		var has_pending := not active_docs.is_empty() or waiting_decisions > 0 or open_tasks > 0 or pkg_open > 0
+		center.add_child(Style.label(T.t("inbox.pick") if has_pending else T.t("inbox.allRead"), Style.mono(), 16, Color(Style.PAPER, 0.65)))
 	reader.add_child(center)
 	root.add_child(reader)
 	return root

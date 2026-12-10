@@ -328,6 +328,23 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 			s.pinned.append({"clue_id": action.clue_id, "target_id": action.target_id, "axis": action.get("axis", "")})
 			_emit(ctx, {"type": "clue_pinned", "clue_id": action.clue_id, "target_id": action.target_id, "axis": action.get("axis", "")})
 
+		"unpin_clue":
+			var tid: String = action.target_id
+			var cid: String = action.clue_id
+			if cid == "" or tid == "":
+				return _reject(state, "Укажите сведения и дело")
+			if analysis_state(s, tid).approved:
+				return _reject(state, "Заключение уже утверждено — карточки закреплены в деле")
+			var idx := -1
+			for i in s.pinned.size():
+				if s.pinned[i].clue_id == cid and s.pinned[i].target_id == tid:
+					idx = i
+					break
+			if idx < 0:
+				return _reject(state, "Эти сведения не приобщены к этому делу")
+			s.pinned.remove_at(idx)
+			_emit(ctx, {"type": "clue_unpinned", "clue_id": cid, "target_id": tid})
+
 		"submit_analysis":
 			var target := target_by_id(content, action.target_id)
 			if target.is_empty() or not s.targets.has(action.target_id) or not s.targets[action.target_id].unlocked:
@@ -584,6 +601,13 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 				return _reject(state, err)
 			s.polygraph.prep.append(action.prep_id)
 			_emit(ctx, {"type": "polygraph_prep", "prep_id": action.prep_id})
+
+		"polygraph_unprep":
+			var err := Polygraph.unprep_error(s, action.get("prep_id", ""))
+			if err != "":
+				return _reject(state, err)
+			s.polygraph.prep.erase(action.prep_id)
+			_emit(ctx, {"type": "polygraph_unprep", "prep_id": action.prep_id})
 
 		"polygraph_start":
 			var p = s.get("polygraph")
@@ -1349,6 +1373,15 @@ static func skipped_if_closed(s: Dictionary, content: Dictionary) -> Dictionary:
 		if int(t.act) == a and int(t.week) > int(s.week) and int(t.week) <= last and not s.get("tasks", {}).has(t.task_id) \
 				and t.get("requires_flags", []).all(func(f): return s.flags.has(f)):
 			out.tasks.append(t)
+	for d in content.get("dialogs", []):
+		if not Meeting.is_conversation(d):
+			continue
+		var req: Dictionary = d.get("requires", {})
+		var dw := int(req.get("week", 0))
+		if int(req.get("act", 1)) != a or dw <= int(s.week) or dw > last or s.get("handled", {}).has(d.dialog_id):
+			continue
+		if req.get("flags", []).all(func(f): return s.flags.has(f)):
+			out.conversations.append(d)
 	for cab in content.cables:
 		if int(cab.act) == a and int(cab.week) > int(s.week) and int(cab.week) <= last and not s.delivered_cables.has(cab.cable_id) \
 				and cab.get("requires_flags", []).all(func(f): return s.flags.has(f)) \
@@ -1763,7 +1796,11 @@ static func _pin_error(s: Dictionary, content: Dictionary, clue_id: String, targ
 	if s.pinned.any(func(p): return p.clue_id == clue_id and p.target_id == target_id and p.axis == axis):
 		return "Эти сведения уже приобщены сюда"
 	if axis == "":
-		return "" if clue_relevant(content, clue, target_id) else "Не вяжется: сведения не относятся к этому кандидату"
+		if not clue_relevant(content, clue, target_id):
+			return "Не вяжется: сведения не относятся к этому кандидату"
+		if clue.reveals.any(func(r): return r.target_id == target_id):
+			return "Эти сведения указывают на мотив — приколите их в ячейку Д, И, К или Э"
+		return ""
 	if not clue.reveals.any(func(r): return r.target_id == target_id and r.axis == axis):
 		return "Не вяжется: эти сведения ничего не говорят об этом мотиве" if clue_relevant(content, clue, target_id) else "Не вяжется: сведения не относятся к этому кандидату"
 	return ""

@@ -26,6 +26,8 @@ var zoom := "region"
 var rect := VIEW
 var k := W / VIEW.size.x
 var topo: Texture2D = null
+var _hovered_id := ""
+var _center_hover := false
 
 
 func _init(p_route: Array, p_target: String, p_selectable: bool, p_progress: int, p_marks: int, p_visited: Array, p_zoom := "region") -> void:
@@ -42,9 +44,32 @@ func _init(p_route: Array, p_target: String, p_selectable: bool, p_progress: int
 	visited = p_visited
 	name = "map-canvas"
 	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_PASS
 	size = Vector2(W, rect.size.y * k)
 	custom_minimum_size = size
 	_add_pin_buttons()
+
+
+func set_hovered(site_id: String) -> void:
+	if _hovered_id != site_id:
+		_hovered_id = site_id
+		queue_redraw()
+
+
+func _handle_zoom_input(e: InputEvent) -> void:
+	if topo == null or not (e is InputEventMouseButton) or not e.pressed:
+		return
+	var mb := e as InputEventMouseButton
+	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and zoom == "region":
+		Game.set_map_zoom("center")
+		accept_event()
+	elif (mb.button_index == MOUSE_BUTTON_WHEEL_DOWN or mb.button_index == MOUSE_BUTTON_RIGHT) and zoom == "center":
+		Game.set_map_zoom("region")
+		accept_event()
+
+
+func _gui_input(event: InputEvent) -> void:
+	_handle_zoom_input(event)
 
 
 static func district_color(district: String) -> Color:
@@ -60,7 +85,10 @@ func _clamped(s: Dictionary) -> Dictionary:
 	var m := 14.0 / k  # отступ от края листа — около 14 пикселей в любом масштабе
 	var x: float = clampf(s.pos.x, rect.position.x + m, rect.end.x - m)
 	var y: float = clampf(s.pos.y, rect.position.y + m, rect.end.y - m)
-	return {"p": px(x, y), "clamped": x != s.pos.x or y != s.pos.y}
+	var p := px(x, y)
+	var clamped: bool = x != s.pos.x or y != s.pos.y
+	var dir := (px(s.pos.x, s.pos.y) - p).normalized() if clamped else Vector2.ZERO
+	return {"p": p, "clamped": clamped, "dir": dir}
 
 
 static func in_center(s: Dictionary) -> bool:
@@ -97,8 +125,14 @@ func _add_pin_buttons() -> void:
 		b.tooltip_text = "%s · %s" % [T.loc(s.name), district]
 		var clickable: bool = selectable and s.role == "stop"
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if clickable else Control.CURSOR_ARROW
+		var sid: String = s.site_id
+		b.mouse_entered.connect(func(): set_hovered(sid))
+		b.mouse_exited.connect(func():
+			if _hovered_id == sid:
+				set_hovered(""))
+		b.gui_input.connect(_handle_zoom_input)
 		if clickable:
-			b.pressed.connect(func(): stop_clicked.emit(s.site_id))
+			b.pressed.connect(func(): stop_clicked.emit(sid))
 		add_child(b)
 	# На общей карте — рамка центра: щелчок увеличивает.
 	if topo != null and zoom == "region":
@@ -112,6 +146,13 @@ func _add_pin_buttons() -> void:
 		zb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		for st in ["normal", "hover", "pressed", "disabled", "focus"]:
 			zb.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		zb.mouse_entered.connect(func():
+			_center_hover = true
+			queue_redraw())
+		zb.mouse_exited.connect(func():
+			_center_hover = false
+			queue_redraw())
+		zb.gui_input.connect(_handle_zoom_input)
 		zb.pressed.connect(Game.set_map_zoom.bind("center"))
 		add_child(zb)
 		move_child(zb, 0)  # булавки поверх рамки
@@ -124,13 +165,26 @@ func _pin(p: Vector2, rad: float, col: Color) -> void:
 	draw_circle(p + Vector2(-rad * 0.35, -rad * 0.35), rad * 0.32, Color(1, 1, 1, 0.35))
 
 
+func _draw_edge_arrow(p: Vector2, dir: Vector2, col: Color, tag: String) -> void:
+	if dir == Vector2.ZERO:
+		return
+	var perp := Vector2(-dir.y, dir.x)
+	var tip := p + dir * 16.0
+	var base := p + dir * 7.0
+	draw_colored_polygon(PackedVector2Array([tip, base + perp * 6.5, base - perp * 6.5]), col)
+	var lpos := p - dir * 18.0 + Vector2(-36.0 if dir.x > 0.3 else (14.0 if dir.x < -0.3 else -24.0), -10.0 if dir.y > 0.3 else 14.0)
+	_text(lpos, tag, 13)
+
+
 func _draw() -> void:
 	var c: Dictionary = Game.content
 	if topo != null:
 		draw_texture_rect(topo, Rect2(Vector2.ZERO, size), false)
 		if zoom == "region":
 			var cr := Rect2(px(CENTER.position.x, CENTER.position.y), CENTER.size * k)
-			draw_rect(cr, Color(Style.INK, 0.85), false, 2.5)
+			if _center_hover:
+				draw_rect(cr, Color(Style.OCHRE, 0.16), true)
+			draw_rect(cr, Style.OCHRE if _center_hover else Color(Style.INK, 0.85), false, 3.2 if _center_hover else 2.5)
 			_text(cr.position + Vector2(4, -6), T.t("map.zoom.center"), 13, true)
 	else:
 		var paper := Color("#d8d6bc")
@@ -192,6 +246,11 @@ func _draw() -> void:
 		else:
 			draw_dashed_line(a, b, Style.STAMP_RED if chain[i] == target else Color("#4a4436"), 2.5, 7)
 
+	# Текущая точка на активном выезде.
+	var cur_stop_id: String = route[progress - 1] if progress > 0 and progress <= route.size() else ""
+	var hover_site: Dictionary = {}
+	var hover_pos := Vector2.ZERO
+
 	# Точки: остановки, цели, ориентиры.
 	for role in ["stop", "target", "landmark"]:
 		for s in c.map.sites:
@@ -205,25 +264,41 @@ func _draw() -> void:
 			var cl := _clamped(s)
 			var p: Vector2 = cl.p
 			var label := T.loc(s.name)
+			var hov: bool = s.site_id == _hovered_id
+			if hov:
+				hover_site = s
+				hover_pos = p
 			match role:
 				"landmark":
 					var col := Style.STAMP_RED if s.kind == "embassy" else Style.US_BLUE
+					if cl.clamped:
+						_draw_edge_arrow(p, cl.dir, col, label.get_slice(",", 0))
 					draw_colored_polygon(PackedVector2Array([p + Vector2(0, -11), p + Vector2(11, 0), p + Vector2(0, 11), p + Vector2(-11, 0)]), col)
-					_text(p + Vector2(13, 4), label.get_slice(",", 0), 13)
+					if not cl.clamped:
+						_text(p + Vector2(13, 4), label.get_slice(",", 0), 13)
 				"target":
 					var active: bool = s.site_id == target_id
-					_pin(p, 13 if active else 9, Color("#c9a227") if active else Color("#b59a4a"))
-					draw_arc(p, 13 if active else 9, 0, TAU, 32, Style.INK, 2)
-					if active:
+					var rad := 13.0 if active else 9.0
+					if cl.clamped and active:
+						_draw_edge_arrow(p, cl.dir, Color("#c9a227"), label.get_slice(",", 0))
+					if hov:
+						draw_arc(p, rad + 5.0, 0, TAU, 32, Color("#f5d76e", 0.95), 3.0)
+					_pin(p, rad, Color("#c9a227") if active else Color("#b59a4a"))
+					draw_arc(p, rad, 0, TAU, 32, Style.INK, 2)
+					if active and not cl.clamped:
 						_text(p + Vector2(17, 5), label, 16, true)
 				"stop":
 					var order := route.find(s.site_id)
 					var outside := embassy != null and not MapGeo.within_zone(c, s)
 					var col := district_color(s.district)
 					if cl.clamped:
-						draw_colored_polygon(PackedVector2Array([p + Vector2(-14, 0), p + Vector2(-4, -9), p + Vector2(-4, 9)]), col)
-						_text(p + Vector2(14, -12), "« " + T.loc(c.map.districts.get(s.district, {"ru": s.district})), 13)
+						_draw_edge_arrow(p, cl.dir, col, T.loc(c.map.districts.get(s.district, {"ru": s.district})))
 					var rad := 12.0 if order >= 0 else 8.0
+					if s.site_id == cur_stop_id:
+						draw_arc(p, rad + 7.0, 0, TAU, 32, Style.OCHRE, 3.5)
+						draw_circle(p, rad + 5.0, Color(Style.OCHRE, 0.22))
+					if hov:
+						draw_arc(p, rad + 5.0, 0, TAU, 32, Color("#f5d76e", 0.95), 3.0)
 					_pin(p, rad, Style.INK if order >= 0 else col)
 					draw_arc(p, rad, 0, TAU, 32, Style.STAMP_RED if outside else Color("#f2eee2"), 3 if outside else 2)
 					if order >= 0:
@@ -239,6 +314,12 @@ func _draw() -> void:
 		var a: Vector2 = _clamped(anchors[i % anchors.size()]).p + Vector2(16 + (i % 2) * 10, -14 - (i / 2) * 9)
 		draw_line(a - Vector2(7, 7), a + Vector2(7, 7), Color("#c0281c"), 3.5)
 		draw_line(a + Vector2(7, -7), a + Vector2(-7, 7), Color("#c0281c"), 3.5)
+
+	# Моментальная подпись наведённой точки поверх остальных элементов.
+	if not hover_site.is_empty():
+		var dist := T.loc(c.map.districts.get(hover_site.district, {"ru": hover_site.district}))
+		var htxt := "%s · %s" % [T.loc(hover_site.name), dist]
+		_text(hover_pos + Vector2(16, -12), htxt, 14, true)
 
 
 func _poly(pts: Array, color: Color, width: float) -> void:

@@ -58,6 +58,8 @@ static func ready(cond: String, s: Dictionary, content: Dictionary) -> bool:
 		# Приколоть сведения можно только к досье: ждём первого установленного кандидата.
 		"pinned_clue":
 			return s.targets.values().any(func(t): return t.unlocked)
+		"sent_report":
+			return s.phase == "night"
 		# «Доложить о завершении» — когда задача фазы выполнена.
 		"closed_act":
 			return s.get("goal_reached", false)

@@ -8,6 +8,9 @@ const ITEM := "pkg"
 const COLOR := {"ok": Color("#2e6b3a"), "mismatch": Style.STAMP_RED, "pending": Color(Style.INK, 0.55), "unavailable": Color(Style.INK, 0.4)}
 
 
+static var _confirm_accept := false
+
+
 static func build() -> Control:
 	var s: Dictionary = Game.state
 	var c: Dictionary = Game.content
@@ -24,6 +27,7 @@ static func build() -> Control:
 	panel.name = "package"
 	panel.set_meta("source", p.source)
 	panel.add_theme_stylebox_override("panel", sb)
+	Style.paper(panel, "form")
 	var v := Style.vbox(12)
 	v.custom_minimum_size.x = W - 104
 	var head := Style.hbox(16)
@@ -43,10 +47,17 @@ static func build() -> Control:
 	rule.name = "package-rule"
 	v.add_child(rule)
 	if p.accepted:
+		_confirm_accept = false
 		v.add_child(Style.stamp(T.t("package.accepted"), Style.STAMP_RED, 16, -3))
 	elif p.rejected:
+		_confirm_accept = false
 		v.add_child(Style.stamp(T.t("package.rejected"), Style.STAMP_RED, 16, -3))
 		v.add_child(Style.para(T.t("package.rejectedHint", {"op": T.loc(Campaign.op_by_id(c, cfg.handover_op).title)}), W - 104, Style.mono(), 14, Style.INK))
+		var mrow := Style.hbox(10)
+		var to_map := Style.paper_button(T.t("sdr.backToMap"), "package-to-map")
+		to_map.pressed.connect(Game.open_map_for.bind(cfg.handover_op))
+		mrow.add_child(to_map)
+		v.add_child(mrow)
 	else:
 		var mism := Dangle.count(s, c, "mismatch")
 		var okn := Dangle.count(s, c, "ok")
@@ -54,13 +65,24 @@ static func build() -> Control:
 			W - 104, Style.form(true), 16, COLOR.mismatch if mism > 0 else Style.INK)
 		verdict.name = "package-verdict"
 		v.add_child(verdict)
-		var row := Style.hbox(10)
-		var acc := Style.paper_button(T.t("package.accept"), "package-accept")
-		acc.pressed.connect(Game.dispatch.bind({"type": "accept_package"}))
+		var row := Style.flow(10)
+		var ask := mism > 0 and _confirm_accept
+		var acc := Style.button("Точно принять подставу?" if ask else T.t("package.accept"), "package-accept",
+			Style.PAPER if ask else Style.INK, Style.STAMP_RED if ask else Color(0, 0, 0, 0), Style.STAMP_RED if ask else Style.INK)
+		acc.pressed.connect(func():
+			if mism > 0 and not _confirm_accept:
+				_confirm_accept = true
+				Game.sfx("click")
+				Game.changed.emit()
+				return
+			_confirm_accept = false
+			Game.dispatch({"type": "accept_package"}))
 		row.add_child(acc)
 		if Dangle.can_reject(s, c):
 			var rej := Style.paper_button(T.t("package.reject"), "package-reject")
-			rej.pressed.connect(Game.dispatch.bind({"type": "reject_package"}))
+			rej.pressed.connect(func():
+				_confirm_accept = false
+				Game.dispatch({"type": "reject_package"}))
 			row.add_child(rej)
 		v.add_child(row)
 	panel.add_child(v)
@@ -79,8 +101,14 @@ static func _check_row(ch: String, status: String) -> Control:
 	h.add_child(left)
 	if ch == "archive" and status == "pending" and Dangle.open(Game.state):
 		var b := Style.paper_button(T.t("package.checkArchive"), "package-check-archive-btn")
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		b.pressed.connect(Game.dispatch.bind({"type": "check_package", "channel": "archive"}))
 		h.add_child(b)
+	elif ch == "centre" and status == "pending" and Dangle.open(Game.state):
+		var cb := Style.paper_button(T.t("module.cipher.name"), "package-check-centre-btn")
+		cb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cb.pressed.connect(Game.open_cipher.bind("outgoing"))
+		h.add_child(cb)
 	else:
 		h.add_child(Style.stamp(T.t("package.status." + status), COLOR[status], 13, -2))
 	box.add_child(h)

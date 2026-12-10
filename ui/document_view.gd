@@ -15,13 +15,34 @@ static func build(cable: Dictionary) -> Control:
 		_:
 			doc = _form(cable)
 	var after := consequences(cable)
-	if after == null:
+	var has_back := Game.inbox_back_id != ""
+	if after == null and not has_back:
 		return doc
-	var col := Style.vbox(14)
+	var col := Style.vbox(12)
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	var top_bar := Style.hbox(10)
+	top_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if has_back:
+		var back := Style.button("« %s" % T.t("menu.back"), "doc-back-task", Style.PAPER, Color(0, 0, 0, 0.35), Color(Style.PAPER, 0.6), 13)
+		back.pressed.connect(Game.select_document.bind(Game.inbox_back_id))
+		top_bar.add_child(back)
+	if after != null:
+		var jump_txt := T.t("doc.resolution.title") if InboxView._awaits(cable, Game.state) else T.t("doc.after.title")
+		var jump := Style.button(jump_txt + " »", "doc-jump-after", Style.PAPER_LIGHT, Color(Style.STAMP_RED, 0.72) if InboxView._awaits(cable, Game.state) else Color(0, 0, 0, 0.35), Color(Style.PAPER, 0.6), 13)
+		jump.pressed.connect(func():
+			var p: Node = col.get_parent()
+			while p != null and not (p is ScrollContainer):
+				p = p.get_parent()
+			if p is ScrollContainer:
+				var sc: ScrollContainer = p
+				sc.scroll_vertical = int(sc.get_v_scroll_bar().max_value))
+		top_bar.add_child(jump)
+	if top_bar.get_child_count() > 0:
+		col.add_child(top_bar)
 	col.add_child(doc)
-	after.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	col.add_child(after)
+	if after != null:
+		after.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		col.add_child(after)
 	return col
 
 
@@ -58,8 +79,25 @@ static func consequences(cable: Dictionary) -> Control:
 					w, Style.mono(), 14, Color("#f2b994") if n > 0 else Color("#b9d99a"))
 				l.name = "after-situation"
 				v.add_child(l)
-			"radio_on", "radio_off", "teaches", "evidence":
+				if it.active:
+					var mb := Style.button(T.t("sdr.backToMap"), "after-map", Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.6), 13)
+					mb.pressed.connect(Game.open.bind("map"))
+					v.add_child(mb)
+			"radio_on", "radio_off", "teaches":
 				v.add_child(Style.para(T.t("doc.after." + it.kind), w, Style.mono(), 14, col))
+			"evidence":
+				v.add_child(Style.para(T.t("doc.after.evidence"), w, Style.mono(), 14, col))
+				var ev_id := ""
+				for ev in Evidence.arrived(s, c):
+					if str(ev.get("cable_id", "")) == cable.cable_id:
+						ev_id = ev.item_id
+						break
+				var eb := Style.button(T.t("module.evidence.name"), "after-evidence", Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.6), 13)
+				eb.pressed.connect(func():
+					if ev_id != "":
+						Game.select_evidence(ev_id)
+					Game.open("evidence"))
+				v.add_child(eb)
 			"decision":
 				var dt := T.loc(it.decision.title)
 				if it.done:
@@ -78,7 +116,7 @@ static func consequences(cable: Dictionary) -> Control:
 				else:
 					v.add_child(Style.para(T.t("doc.after.dialog", {"title": title}), w, Style.mono(), 14, Color("#f2b994")))
 					var db := Style.button(T.t("doc.after.openDialog"), "after-dialog-" + it.dialog.dialog_id, Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.6), 13)
-					db.pressed.connect(Game.open.bind("dialog"))
+					db.pressed.connect(Game.open_dialog_list)
 					v.add_child(db)
 			"task":
 				var tt := T.loc(it.task.title)
@@ -231,8 +269,8 @@ static func _form(cable: Dictionary) -> Control:
 	v.add_child(intuition(cable, w - 136, Color(Style.INK, 0.6)))
 	var stamp_row := Style.hbox()
 	stamp_row.alignment = BoxContainer.ALIGNMENT_END
-	# «Учтено» — когда все сведения из документа сняты; пока нет — «К разбору» (красный).
-	var pending := not Campaign.untaken_chunks(Game.state, Game.content, cable.cable_id).is_empty()
+	# «Учтено» — когда все сведения сняты и резолюция наложена; иначе — «К разбору» (красный).
+	var pending := not Campaign.untaken_chunks(Game.state, Game.content, cable.cable_id).is_empty() or InboxView._awaits(cable, Game.state)
 	var st := Style.stamp(T.t("doc.stampPending" if pending else "doc.stamp"), Color(0.6, 0.16, 0.12, 0.8) if pending else Color(0.18, 0.29, 0.55, 0.8), 15, -7)
 	st.name = "doc-stamp"
 	stamp_row.add_child(st)

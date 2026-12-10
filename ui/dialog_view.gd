@@ -59,6 +59,24 @@ static func _left(s: Dictionary) -> Control:
 		rec.position = Vector2(16, 12)
 		rec.add_child(Style.label(T.t("dialog.recording"), Style.form(true), 14, Style.PAPER_LIGHT, false))
 		deck.add_child(rec)
+	# Живой таймкод на корпусе магнитофона во время записи или разбора катушки.
+	var tc_text := ""
+	if s.meeting != null:
+		var md := Meeting.dialog_by_id(Game.content, s.meeting.dialog_id)
+		var codes := timecodes(md, s.meeting.lines)
+		tc_text = _timecode(codes[-1] if not codes.is_empty() else 0)
+	elif Game.tape_selected >= 0 and Game.tape_selected < s.tapes.size():
+		var tp: Dictionary = s.tapes[Game.tape_selected]
+		var td := Meeting.dialog_by_id(Game.content, tp.dialog_id)
+		var codes := timecodes(td, tp.lines)
+		var idx := clampi(Game.tape_cursor, 0, maxi(0, codes.size() - 1))
+		tc_text = _timecode(codes[idx] if not codes.is_empty() else 0)
+	if tc_text != "":
+		var counter := Style.panel(Color(0.05, 0.05, 0.04, 0.88), 5, Color(Style.PAPER, 0.45), 1)
+		counter.name = "recorder-timecode"
+		counter.position = Vector2(LEFT_W - 118, 12)
+		counter.add_child(Style.label(tc_text, Style.mono(), 14, Color("#e9d8a6"), false))
+		deck.add_child(counter)
 	v.add_child(deck)
 	v.add_child(Style.label(T.t("dialog.tapes").to_upper(), Style.form(true), 16, Style.PAPER))
 	var reports: Dictionary = s.get("reports", {})
@@ -94,9 +112,15 @@ static func _left(s: Dictionary) -> Control:
 	for i in range(s.tapes.size() - 1, -1, -1):
 		var tape: Dictionary = s.tapes[i]
 		var on: bool = Game.tape_selected == i and s.meeting == null
-		var name := T.loc(Meeting.person_name(Game.content, Meeting.dialog_by_id(Game.content, tape.dialog_id)))
-		var b := Style.button("%s · %s\n%s" % [T.t("calendar.week", {"week": tape.week}), name, T.t("dialog.outcome." + tape.outcome)],
-			"tape-%d" % i, Style.INK if on else Style.PAPER, Style.PAPER if on else Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 13)
+		var td := Meeting.dialog_by_id(Game.content, tape.dialog_id)
+		var slips := slip_lines(s, td, tape.lines).size()
+		var pname := T.loc(Meeting.person_name(Game.content, td))
+		var sub := T.t("dialog.outcome." + tape.outcome) + (" · оговорок: %d" % slips if slips > 0 else "")
+		var b := Style.button("%s · %s\n%s" % [T.t("calendar.week", {"week": tape.week}), pname, sub],
+			"tape-%d" % i, Style.INK if on else Style.PAPER, Style.PAPER if on else Color(0, 0, 0, 0.25),
+			Style.STAMP_RED if slips > 0 else Color(Style.PAPER, 0.5), 13)
+		if slips > 0 and not on:
+			(b.get_theme_stylebox("normal") as StyleBoxFlat).set_border_width_all(2)
 		b.custom_minimum_size.x = LEFT_W - 12
 		b.disabled = s.meeting != null
 		b.pressed.connect(Game.select_tape.bind(i))
@@ -112,20 +136,37 @@ static func _meeting(s: Dictionary) -> Control:
 	var m: Dictionary = s.meeting
 	var c: Dictionary = Game.content
 	var d := Meeting.dialog_by_id(c, m.dialog_id)
-	var t := Campaign.target_by_id(c, m.target_id)
 	var v := Style.vbox(10)
 	v.name = "meeting"
 	v.position = Vector2(RIGHT_X, TOP)
-	v.custom_minimum_size = Vector2(RIGHT_W, 0)
-	var head := Style.hbox(16)
+	v.custom_minimum_size = Vector2(RIGHT_W, H - 4)
+	var head := Style.hbox(14)
 	var mp := Style.portrait(m.target_id, 54, 2.0)
 	if mp != null:
 		head.add_child(mp)
-	head.add_child(Style.label("%s · %s" % [T.loc(Meeting.person_name(c, d)), T.loc(d.title)], Style.form(true), 20, Style.PAPER))
+	var hcol := Style.vbox(4)
+	hcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hcol.add_child(Style.label("%s · %s" % [T.loc(Meeting.person_name(c, d)), T.loc(d.title)], Style.form(true), 20, Style.PAPER))
+	var total_beats: int = d.beats.size()
+	var step_row := Style.hbox(8)
+	step_row.add_child(Dots.new(mini(int(m.beat), total_beats), total_beats))
+	var step_txt := "Тема %d из %d" % [mini(int(m.beat) + 1, total_beats), total_beats] if int(m.beat) < total_beats else "Все темы исчерпаны"
+	step_row.add_child(Style.label(step_txt, Style.mono(), 12, Color(Style.PAPER, 0.72)))
+	hcol.add_child(step_row)
+	head.add_child(hcol)
 	v.add_child(head)
+	var dr_txt := ""
+	var da_txt := ""
+	if not Game.last_meeting_delta.is_empty():
+		var dr := int(Game.last_meeting_delta.get("dr", 0))
+		var da := int(Game.last_meeting_delta.get("da", 0))
+		if dr != 0:
+			dr_txt = " (%s)" % Fmt.signed(dr)
+		if da != 0:
+			da_txt = " (%s)" % Fmt.signed(da)
 	var bars := Style.hbox(24)
-	bars.add_child(_bar("meeting-rapport", T.t("dialog.rapport"), m.rapport, int(d.offer_rapport), T.t("dialog.offerAt", {"n": d.offer_rapport}), Color("#7fae6e")))
-	bars.add_child(_bar("meeting-anxiety", T.t("dialog.anxiety"), m.anxiety, Meeting.max_anxiety(d), T.t("dialog.breakAt", {"n": Meeting.max_anxiety(d)}), Color("#d0614c")))
+	bars.add_child(_bar("meeting-rapport", T.t("dialog.rapport"), m.rapport, int(d.offer_rapport), T.t("dialog.offerAt", {"n": d.offer_rapport}), Color("#7fae6e"), false, dr_txt))
+	bars.add_child(_bar("meeting-anxiety", T.t("dialog.anxiety"), m.anxiety, Meeting.max_anxiety(d), T.t("dialog.breakAt", {"n": Meeting.max_anxiety(d)}), Color("#d0614c"), true, da_txt))
 	v.add_child(bars)
 	if Meeting.is_agreement(d):
 		var stakes := Style.para(_stakes(d), RIGHT_W, Style.mono(), 12, Color(Style.PAPER, 0.75))
@@ -133,10 +174,8 @@ static func _meeting(s: Dictionary) -> Control:
 		v.add_child(stakes)
 	var topics := Meeting.topics_left(d, m)
 	var trumps := Meeting.available_trumps(s, c, m)
-	# Стенограмма занимает всё место, которое остаётся под кнопками тонов и козырями (колонка —
-	# во всю высоту прокрутки встречи); при крупном тексте и многих козырях — не меньше 130 точек.
-	v.custom_minimum_size.y = H - 4
-	var script_box := _transcript(d, m.lines, 130, -1)
+	# Стенограмма занимает всё свободное пространство; кнопки тонов и предложения остаются внизу.
+	var script_box := _transcript(d, m.lines, 130, -1, false)
 	script_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(script_box)
 
@@ -148,11 +187,16 @@ static func _meeting(s: Dictionary) -> Control:
 		for tr in trumps:
 			var clue := Campaign.clue_by_id(c, tr.clue_id)
 			var on: bool = Game.meeting_trump == tr.clue_id
+			var ready: bool = int(m.rapport) >= int(tr.min_rapport)
 			var axes: Array = clue.reveals.filter(func(r): return r.target_id == m.target_id).map(func(r): return T.t("mice.axis.%s.short" % r.axis))
-			var label := "%s%s · %s" % [("[%s] " % "/".join(axes)) if not axes.is_empty() else "", T.loc(clue.title), T.t("dialog.trumpReady", {"n": tr.min_rapport})]
+			var status_tag := " [готов]" if ready else " [рано]"
+			var label := "%s%s · %s%s" % [("[%s] " % "/".join(axes)) if not axes.is_empty() else "", T.loc(clue.title), T.t("dialog.trumpReady", {"n": tr.min_rapport}), status_tag]
 			if Meeting.is_coercive(c, m.target_id, "", tr.clue_id) > 0:
 				label += " · " + T.t("dialog.coerciveMark")
-			var b := Style.button(label, "trump-" + tr.clue_id, Style.INK if on else Style.PAPER, Style.PAPER if on else Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.5), 13)
+			var bg := Style.PAPER if on else (Color("#2c4624", 0.55) if ready else Color("#523418", 0.45))
+			var border := Style.OCHRE if on else (Color("#7fae6e") if ready else Color("#c98a3a"))
+			var b := Style.button(label, "trump-" + tr.clue_id, Style.INK if on else Style.PAPER, bg, border, 13)
+			b.tooltip_text = T.loc(tr.line) if tr.has("line") else T.loc(clue.text)
 			b.pressed.connect(Game.select_trump.bind(tr.clue_id))
 			row.add_child(b)
 		row.custom_minimum_size.x = RIGHT_W
@@ -169,8 +213,18 @@ static func _meeting(s: Dictionary) -> Control:
 	if topics:
 		v.add_child(Style.label(T.t("dialog.toneHint") if Game.meeting_trump == "" else T.t("dialog.toneWithTrump"), Style.form(true), 14, Color(Style.PAPER, 0.85)))
 		var tones := Style.hbox(8)
+		var beat_tones: Dictionary = d.beats[m.beat].get("tones", {}) if int(m.beat) < d.beats.size() else {}
 		for tone in Meeting.TONES:
-			var b := Style.button(T.t("dialog.tone." + tone), "tone-" + tone, Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 15)
+			var is_press: bool = tone == "pressure" and not Meeting.is_agreement(d)
+			var b := Style.button(T.t("dialog.tone." + tone), "tone-" + tone,
+				Color("#f5cdc4") if is_press else Style.PAPER,
+				Color("#4a201a", 0.55) if is_press else Color(0, 0, 0, 0.3),
+				Color("#c96a5c") if is_press else Color(Style.PAPER, 0.6), 15)
+			if beat_tones.has(tone) and beat_tones[tone].has("line"):
+				var tip := T.loc(beat_tones[tone].line)
+				if is_press:
+					tip += "\n(Нажим — засчитывается как принуждение)"
+				b.tooltip_text = tip
 			b.pressed.connect(Game.meeting_reply.bind(tone))
 			tones.add_child(b)
 		v.add_child(tones)
@@ -179,12 +233,18 @@ static func _meeting(s: Dictionary) -> Control:
 
 	var acts := Style.hbox(10)
 	var handling := Meeting.is_agreement(d)
-	var offer := Style.button(T.t("dialog.agree" if handling else "dialog.offer", {"n": d.offer_rapport}), "meeting-offer", Style.PAPER, Color("#3d5a32"), Color(Style.PAPER, 0.6), 15)
 	var missing_axes: Array = []
 	if not handling and s.targets.has(m.target_id):
 		var target := Campaign.target_by_id(c, m.target_id)
 		missing_axes = target.approach.key_axes.filter(func(a): return not s.targets[m.target_id].discovered_axes.has(a))
-	offer.disabled = not Meeting.can_offer(d, m) or not missing_axes.is_empty()
+	var offer_ready: bool = Meeting.can_offer(d, m) and missing_axes.is_empty()
+	var offer := Style.button(T.t("dialog.agree" if handling else "dialog.offer", {"n": d.offer_rapport}), "meeting-offer",
+		Style.PAPER_LIGHT if offer_ready else Style.PAPER,
+		Color("#3d6b2e") if offer_ready else Color("#3d5a32", 0.45),
+		Color("#b9d99a") if offer_ready else Color(Style.PAPER, 0.45), 15)
+	if offer_ready:
+		(offer.get_theme_stylebox("normal") as StyleBoxFlat).set_border_width_all(2)
+	offer.disabled = not offer_ready
 	offer.pressed.connect(Game.dispatch.bind({"type": "meeting_offer"}))
 	acts.add_child(offer)
 	var abort := Style.button(T.t("dialog.abort"), "meeting-abort", Style.PAPER, Color("#5a2a22"), Color(Style.PAPER, 0.6), 15)
@@ -202,19 +262,19 @@ static func _meeting(s: Dictionary) -> Control:
 
 
 ## Индикатор 0–100 с отметкой порога; значение и порог подписаны (никаких скрытых чисел).
-static func _bar(id: String, title: String, value: int, mark: int, mark_text: String, color: Color) -> Control:
+static func _bar(id: String, title: String, value: int, mark: int, mark_text: String, color: Color, danger_right := false, delta_suffix := "") -> Control:
 	var box := Style.vbox(4)
 	box.name = id
 	box.set_meta("value", value)
-	box.add_child(Style.label("%s: %d%%  ·  %s" % [title, value, mark_text], Style.form(true), 15, Style.PAPER))
-	box.add_child(Bar.new(value, mark, color))
+	box.add_child(Style.label("%s: %d%%%s  ·  %s" % [title, value, delta_suffix, mark_text], Style.form(true), 15, Style.PAPER))
+	box.add_child(Bar.new(value, mark, color, [], 0, danger_right))
 	return box
 
 
 # ——— Стенограмма ———
 
 ## Стенограмма с таймкодами. cursor >= 0 — подсвеченная строка при разборе катушки.
-static func _transcript(d: Dictionary, lines: Array, height: float, cursor: int) -> Control:
+static func _transcript(d: Dictionary, lines: Array, height: float, cursor: int, clickable := false) -> Control:
 	var scroll := ScrollContainer.new()
 	scroll.name = "transcript"
 	scroll.set_meta("scroll_key", "")  # прокручивает себя сам — к последней реплике
@@ -226,7 +286,7 @@ static func _transcript(d: Dictionary, lines: Array, height: float, cursor: int)
 	var codes := timecodes(d, lines)
 	var target: Control = null
 	for i in lines.size():
-		var row := _line(d, lines[i], codes[i], i == cursor)
+		var row := _line(d, lines[i], codes[i], i == cursor, i if clickable else -1)
 		row.name = "line-%d" % i
 		v.add_child(row)
 		if i == cursor:
@@ -234,8 +294,6 @@ static func _transcript(d: Dictionary, lines: Array, height: float, cursor: int)
 	p.add_child(v)
 	scroll.add_child(p)
 	# Живая встреча — к последней реплике; разбор — к строке под головкой.
-	# После раскладки строк (sort_children) позиции известны; прокрутку ставим отложенно,
-	# когда ScrollContainer обновит свой диапазон.
 	v.sort_children.connect(func():
 		var y := 1000000 if cursor < 0 or target == null else maxi(0, int(target.position.y) - 60)
 		scroll.set_deferred("scroll_vertical", y))
@@ -256,19 +314,27 @@ static func _timecode(sec: int) -> String:
 	return "%02d:%02d:%02d" % [sec / 3600, (sec / 60) % 60, sec % 60]
 
 
-static func _line(d: Dictionary, line: Dictionary, sec: int, current: bool) -> Control:
+static func _line(d: Dictionary, line: Dictionary, sec: int, current: bool, jump_idx := -1) -> Control:
 	var who := Meeting.speaker(line)
 	# Строка под головкой подсвечена.
 	var wrap := PanelContainer.new()
 	wrap.add_theme_stylebox_override("panel", Style.box(Color("#e9c46a55") if current else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 2))
 	if current:
 		wrap.set_meta("cursor", true)
+	if jump_idx >= 0:
+		wrap.mouse_filter = Control.MOUSE_FILTER_PASS
+		wrap.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		wrap.gui_input.connect(func(ev):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				Game.tape_jump(jump_idx))
 	var row := Style.hbox(10)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS if jump_idx >= 0 else Control.MOUSE_FILTER_IGNORE
 	wrap.add_child(row)
 	var code := Style.label(("» " if current else "  ") + _timecode(sec), Style.mono(), 12, Style.STAMP_RED if current else Color(Style.INK, 0.5))
 	code.custom_minimum_size.x = 96
 	row.add_child(code)
 	var col := Style.vbox(2)
+	col.mouse_filter = Control.MOUSE_FILTER_PASS if jump_idx >= 0 else Control.MOUSE_FILTER_IGNORE
 	var w := RIGHT_W - 52 - 110
 	match who:
 		"scene":
@@ -322,26 +388,71 @@ static func _rich(d: Dictionary, line: Dictionary, w: float) -> RichTextLabel:
 
 static func _review(s: Dictionary, tape: Dictionary) -> Control:
 	var d := Meeting.dialog_by_id(Game.content, tape.dialog_id)
-	var tn := Meeting.person_name(Game.content, Meeting.dialog_by_id(Game.content, tape.dialog_id))
+	var tn := Meeting.person_name(Game.content, d)
 	var v := Style.vbox(10)
 	v.name = "tape-review"
 	v.position = Vector2(RIGHT_X, TOP)
-	v.custom_minimum_size = Vector2(RIGHT_W, 0)
+	v.size = Vector2(RIGHT_W, H)
 	v.add_child(Style.label(T.t("dialog.reviewTitle", {"week": tape.week, "name": T.loc(tn), "outcome": T.t("dialog.outcome." + tape.outcome)}), Style.form(true), 20, Style.PAPER))
+	# Карточка итогов только что завершившейся встречи.
+	var res: Dictionary = Game.last_meeting_result
+	if not res.is_empty() and String(res.get("dialog_id", "")) == String(tape.dialog_id):
+		var good: bool = ["recruited", "agreed"].has(String(res.get("outcome", "")))
+		var rcard := Style.panel(Color("#2a3d24", 0.85) if good else Color("#4a221c", 0.85), 10, Color("#b9d99a") if good else Color("#e2a27f"), 1)
+		rcard.name = "meeting-result-card"
+		var rh := Style.hbox(12)
+		var rinfo := Style.vbox(3)
+		rinfo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rinfo.add_child(Style.label("Итог встречи: " + T.t("dialog.outcome." + tape.outcome), Style.form(true), 15, Style.PAPER_LIGHT))
+		var ev_notes: Array = []
+		var got_reports := false
+		for e in res.get("events", []):
+			match e.get("type", ""):
+				"report_received":
+					got_reports = true
+				"agent_loyalty_changed":
+					ev_notes.append("лояльность %s" % Fmt.signed(int(e.to) - int(e.from)))
+				"risk_changed":
+					ev_notes.append("%s %s" % [T.t("risk." + e.risk), Fmt.signed(int(e.to) - int(e.from))])
+				"trust_changed":
+					ev_notes.append("доверие %s" % Fmt.signed(int(e.to) - int(e.from)))
+				"family_changed":
+					ev_notes.append("семья %s" % Fmt.signed(int(e.to) - int(e.from)))
+		if got_reports:
+			ev_notes.append("поступило донесение агента (слева)")
+		if not ev_notes.is_empty():
+			rinfo.add_child(Style.para(" · ".join(ev_notes), RIGHT_W - 260, Style.mono(), 12, Color(Style.PAPER, 0.9)))
+		rh.add_child(rinfo)
+		if String(res.get("outcome", "")) == "recruited" and Game.act() >= Modules.unlock_act("finance"):
+			var fb := Style.button("К финансам [4]", "meeting-result-finance", Style.INK, Style.PAPER, Style.PAPER, 13)
+			var tid: String = res.get("target_id", "")
+			fb.pressed.connect(func():
+				if tid != "":
+					Game.finance_agent = tid
+				Game.open("finance"))
+			rh.add_child(fb)
+		rcard.add_child(rh)
+		v.add_child(rcard)
 	var slips := slip_lines(s, d, tape.lines)
 	v.add_child(Style.para(T.t("dialog.reviewHint", {"n": slips.size()}), RIGHT_W, Style.mono(), 13, Color(Style.PAPER, 0.75)))
 	var cursor := clampi(Game.tape_cursor, 0, maxi(0, tape.lines.size() - 1))
-	v.add_child(_transcript(d, tape.lines, 470, cursor))
+	var sc := _transcript(d, tape.lines, 340, cursor, true)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sc)
 	var row := Style.hbox(8)
-	for b in [["tape-back", "dialog.rewind", -1], ["tape-forward", "dialog.forward", 1]]:
-		var btn := Style.button(T.t(b[1]), b[0], Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 14)
-		btn.pressed.connect(Game.tape_seek.bind(b[2]))
-		row.add_child(btn)
-	var nx := Style.button(T.t("dialog.nextSlip"), "tape-next-slip", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 14)
+	var back_btn := Style.button(T.t("dialog.rewind"), "tape-back", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 14)
+	back_btn.disabled = cursor <= 0
+	back_btn.pressed.connect(Game.tape_seek.bind(-1))
+	row.add_child(back_btn)
+	var fwd_btn := Style.button(T.t("dialog.forward"), "tape-forward", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 14)
+	fwd_btn.disabled = cursor >= maxi(0, tape.lines.size() - 1)
+	fwd_btn.pressed.connect(Game.tape_seek.bind(1))
+	row.add_child(fwd_btn)
+	var nx := Style.button(T.t("dialog.nextSlip"), "tape-next-slip", Style.PAPER, Color(Style.OCHRE, 0.3) if not slips.is_empty() else Color(0, 0, 0, 0.3), Style.OCHRE if not slips.is_empty() else Color(Style.PAPER, 0.6), 14)
 	nx.disabled = slips.is_empty()
 	nx.pressed.connect(Game.tape_next_slip)
 	row.add_child(nx)
-	var close := Style.button(T.t("dialog.closeTape"), "tape-close", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 14)
+	var close := Style.button(T.t("dialog.closeTape") + " [Esc]", "tape-close", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 14)
 	close.pressed.connect(Game.select_tape.bind(-1))
 	row.add_child(close)
 	v.add_child(row)
@@ -394,7 +505,7 @@ static func _report_view(s: Dictionary, clue_id: String) -> Control:
 		var take := Style.button(T.t("dialog.report.take"), "report-take", Style.PAPER, Color("#3d5a32"), Color(Style.PAPER, 0.6), 15)
 		take.pressed.connect(Game.take_clue.bind(clue_id))
 		v.add_child(take)
-	var close := Style.button(T.t("dialog.closeTape"), "report-close", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 14)
+	var close := Style.button(T.t("dialog.closeTape") + " [Esc]", "report-close", Style.PAPER, Color(0, 0, 0, 0.3), Color(Style.PAPER, 0.6), 14)
 	close.pressed.connect(Game.select_report.bind(""))
 	v.add_child(close)
 	return v
@@ -446,22 +557,24 @@ static func _candidates(s: Dictionary) -> Control:
 		crow.add_child(cv)
 		cp.add_child(crow)
 		v.add_child(cp)
-	var any := false
-	for t in c.targets:
+	# Активных кандидатов и агентов — сверху, потерянных — вниз списка.
+	var ordered: Array = c.targets.filter(func(t): return s.targets[t.target_id].unlocked)
+	ordered.sort_custom(func(a, b):
+		var la: bool = s.targets[a.target_id].lost
+		var lb: bool = s.targets[b.target_id].lost
+		return (not la) and lb)
+	for t in ordered:
 		var ts: Dictionary = s.targets[t.target_id]
-		if not ts.unlocked:
-			continue
-		any = true
-		var p := Style.panel(Color(0.07, 0.06, 0.05, 0.82), 14, Color(Style.PAPER, 0.35), 1)
+		var p := Style.panel(Color(0.07, 0.06, 0.05, 0.55 if ts.lost else 0.82), 14, Color(Style.PAPER, 0.2 if ts.lost else 0.35), 1)
 		p.name = "candidate-" + t.target_id
 		var row := Style.hbox(16)
 		var cp := Style.portrait(t.target_id, 48, -2.0)
 		if cp != null:
 			row.add_child(cp)
 		var info := Style.vbox(4)
-		info.add_child(Style.label(T.loc(t.name), Style.form(true), 18, Style.PAPER))
+		info.add_child(Style.label(T.loc(t.name), Style.form(true), 18, Color(Style.PAPER, 0.6 if ts.lost else 1.0)))
 		var status := T.t("dialog.recruited") if ts.recruited else (T.t("dialog.lost") if ts.lost else T.t("dialog.state", {"r": ts.rapport, "a": ts.paranoia}))
-		info.add_child(Style.label(status, Style.mono(), 13, Style.PAPER))
+		info.add_child(Style.label(status, Style.mono(), 13, Color(Style.PAPER, 0.6 if ts.lost else 1.0)))
 		info.custom_minimum_size.x = 560 if cp == null else 496
 		row.add_child(info)
 		if ts.recruited and not ts.lost:
@@ -480,7 +593,7 @@ static func _candidates(s: Dictionary) -> Control:
 					row.add_child(Style.para(err, 400, Style.mono(), 13, Color("#f2b994")))
 		p.add_child(row)
 		v.add_child(p)
-	if not any:
+	if ordered.is_empty():
 		v.add_child(Style.label(T.t("dialog.empty"), Style.mono(), 15, Style.PAPER))
 	# Кандидаты и разговоры — в прокручиваемой области: к концу игры их больше, чем помещается.
 	var scroll := ScrollContainer.new()
@@ -491,7 +604,6 @@ static func _candidates(s: Dictionary) -> Control:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.add_child(v)
 	return scroll
-
 
 
 ## Встреча на связи с агентом: ближайшая по порядку — кнопка или причина, почему нельзя.
@@ -528,19 +640,26 @@ static func _handling_slot(s: Dictionary, c: Dictionary, t: Dictionary) -> Contr
 	return box
 
 
-## Встреча в Вашингтоне — выход на карте: назначена, можно назначить (кнопка «К карте») или причина.
+## Встреча в Вашингтоне — выход на карте: назначена, можно назначить (в среду сразу с предвыбором) или причина.
 static func _map_slot(s: Dictionary, d: Dictionary, err: String, node_name: String) -> Control:
 	var box := Style.vbox(4)
 	box.custom_minimum_size.x = 400
-	if s.planned_ops.has(Meeting.exit_id(d.dialog_id)):
+	var exit_op_id := Meeting.exit_id(d.dialog_id)
+	if s.planned_ops.has(exit_op_id):
 		var l := Style.para(T.t("dialog.meetPlanned"), 400, Style.mono(), 13, Color("#b9d99a"))
 		l.name = node_name + "-planned"
 		box.add_child(l)
 	elif err == "":
 		box.add_child(Style.para(T.t("dialog.meetOnMap"), 400, Style.mono(), 13, Style.PAPER))
-		var b := Style.button(T.t("board.meetMap"), node_name, Style.PAPER, Color("#3d5a32"), Color(Style.PAPER, 0.6), 14)
-		b.pressed.connect(Game.open.bind("map"))
-		box.add_child(b)
+		if s.phase == "day":
+			var b := Style.button(T.t("board.meetMap"), node_name, Style.PAPER, Color("#3d5a32"), Color(Style.PAPER, 0.6), 14)
+			b.pressed.connect(Game.open_map_for.bind(exit_op_id))
+			box.add_child(b)
+		else:
+			var b := Style.button(T.t("board.meetMap") + " (в среду)", node_name, Color(Style.PAPER, 0.65), Color(0, 0, 0, 0.2), Color(Style.PAPER, 0.35), 13)
+			b.disabled = true
+			b.tooltip_text = "Маршруты выходов на карте назначаются в среду"
+			box.add_child(b)
 	else:
 		box.add_child(Style.para(err, 400, Style.mono(), 13, Color("#f2b994")))
 	return box
@@ -590,20 +709,67 @@ static func _stakes(d: Dictionary) -> String:
 		"sog": Game.content.balance.meeting.get("handling_sog_heat", 2), "n": d.offer_rapport})
 
 
-## Полоса индикатора с отметкой порога.
+## Индикатор оставшихся тем беседы (рисуется кружками без юникод-символов).
+class Dots extends Control:
+	var done := 0
+	var total := 0
+	func _init(p_done: int, p_total: int) -> void:
+		done = p_done
+		total = p_total
+		custom_minimum_size = Vector2(maxi(1, total) * 14, 14)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		for i in total:
+			var c := Vector2(7 + i * 14, 7)
+			if i < done:
+				draw_circle(c, 4.5, Style.OCHRE)
+			else:
+				draw_arc(c, 4.5, 0, TAU, 16, Color(Style.PAPER, 0.7), 1.6)
+
+
+## Полоса индикатора с зонами, отметками порогов и опциональным предпросмотром дельты.
 class Bar extends Control:
 	var value := 0
 	var mark := 0
 	var color := Color.WHITE
-	func _init(v: int, m: int, c: Color) -> void:
+	var marks: Array = []
+	var delta := 0
+	var danger_right := false
+	func _init(v: int, m: int, c: Color, p_marks: Array = [], p_delta := 0, p_danger_right := false) -> void:
 		value = v
 		mark = m
 		color = c
+		marks = p_marks
+		delta = p_delta
+		danger_right = p_danger_right
 		custom_minimum_size = Vector2(470, 18)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _draw() -> void:
 		var w := size.x
-		draw_rect(Rect2(0, 0, w, 18), Color(0, 0, 0, 0.35))
-		draw_rect(Rect2(0, 0, w * value / 100.0, 18), color)
-		var x := w * mark / 100.0
-		draw_line(Vector2(x, -3), Vector2(x, 21), Style.PAPER_LIGHT, 3)
+		var h := size.y
+		draw_rect(Rect2(0, 0, w, h), Color(0, 0, 0, 0.35))
+		if mark > 0 and mark < 100:
+			var mx := w * mark / 100.0
+			var zone := Color(Style.STAMP_RED, 0.2) if danger_right else Color("#4f7a3e", 0.2)
+			draw_rect(Rect2(mx, 0, w - mx, h), zone)
+		draw_rect(Rect2(0, 0, w * clampi(value, 0, 100) / 100.0, h), color)
+		if delta != 0:
+			var next_v := clampi(value + delta, 0, 100)
+			if next_v > value:
+				var x0 := w * value / 100.0
+				var x1 := w * next_v / 100.0
+				draw_rect(Rect2(x0, 2, x1 - x0, h - 4), Color(color.lightened(0.25), 0.55))
+				draw_rect(Rect2(x0, 2, x1 - x0, h - 4), Color(Style.PAPER_LIGHT, 0.7), false, 1.5)
+			elif next_v < value:
+				var x0 := w * next_v / 100.0
+				var x1 := w * value / 100.0
+				draw_rect(Rect2(x0, 2, x1 - x0, h - 4), Color(0, 0, 0, 0.4))
+		if mark > 0:
+			var x := w * mark / 100.0
+			draw_line(Vector2(x, -3), Vector2(x, h + 3), Style.PAPER_LIGHT, 3)
+		for m in marks:
+			var at := int(m.get("at", 0))
+			if at > 0 and at < 100:
+				var x := w * at / 100.0
+				draw_line(Vector2(x, -2), Vector2(x, h + 2), m.get("color", Style.PAPER_LIGHT), 2.5)

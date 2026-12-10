@@ -44,7 +44,7 @@ func scene_pin_by_click_and_drag_confirms_motive() -> void:
 	# Промах: улика об аренде ничего не говорит об эго.
 	await click("clue-clue_calloway_rent_call")
 	await click("drop-%s-ego" % C)
-	has_text("board-message", "ничего не говорят об этом мотиве")
+	has_text("module-error", "ничего не говорят об этом мотиве")
 	# Перетаскивание (drop) ещё двух улик — мотив подтверждён, видна истинная цифра.
 	node("drop-%s-ego" % C)._drop_data(Vector2.ZERO, {"clue_id": "clue_calloway_vgu_profile"})
 	await frames()

@@ -81,10 +81,18 @@ var inbox_folder := "all"
 var inbox_limit := 0
 ## Черновики ответов на задания Центра: {task_id: {q_id: option_id}}.
 var task_draft := {}
-## Доска мотивов: выбранная улика из стопки, открытое заключение и его черновик.
+const QUICKSAVE := "quicksave"
+var _test_mode := false
+var act1_briefing := false
+## Утренняя сводка понедельника (события прошедшего воскресенья/ночи, очищается игроком или при уходе с понедельника).
+var morning_events: Array = []
+## Возврат из материала в открытое задание Центра (task_id).
+var inbox_back_id := ""
+## Доска мотивов: выбранная улика из стопки, открытое заключение и его черновики по целям.
 var board_selected := ""
 var board_analysis := ""
 var board_form := {}
+var board_forms := {}
 ## Черновик маршрута (день): {op_id, stops}.
 var map_draft := {"op_id": "", "stops": []}
 ## Масштаб оперативной карты: "region" — Вашингтон и пригороды, "center" — центр города.
@@ -92,24 +100,30 @@ var map_zoom := "region"
 ## Идущий выезд (вечер): {op_id, step, verdict, marks, result} или пустой словарь.
 var sdr_run := {}
 ## Шифроузел: вкладка (incoming / outgoing), выбранная директива, директива с выставленным
-## ключом, идущая расшифровка {cable_id, start} и черновик шифрограммы {week, choices, request}.
+## ключом, идущая расшифровка {cable_id, start}, время проворота дисков и черновик шифрограммы.
 const DECODE_SECONDS := 1.6
 var cipher_tab := "incoming"
 var cipher_selected := ""
 var cipher_key_set := ""
+var cipher_rotor_at := 0
 var cipher_anim := {}
 var cipher_draft := {"week": 0, "choices": {}, "request": ""}
-## Беседа: выбранный козырь, открытая катушка (номер в state.tapes, -1 — нет) и головка.
+## Беседа: выбранный козырь, последний шаг (дельты) и итог только что завершённой встречи.
 var meeting_trump := ""
+var last_meeting_delta := {}
+var last_meeting_result := {}
 ## Финансовый журнал: выбранный агент и черновики траншей {target_id: {amount, instrument, parts}}.
 var finance_agent := ""
-## «Архив 1985»: открытая запись.
+## «Архив 1985»: открытая запись, фильтр раздела и признак возврата в эпилог.
 var archive_selected := ""
+var archive_section := "all"
+var return_to_epilogue := false
 ## Сейф с вещдоками: выбранный предмет и его сторона.
 var evidence_selected := ""
 var evidence_side := 0
-## Пульт обстановки: выбранное дело «Списка» и вкладка (картотека / полиграф).
+## Пульт обстановки: выбранное дело «Списка», фильтр и вкладка (картотека / полиграф).
 var card_selected := ""
+var counterintel_filter := "all"
 var console_tab := "list"
 ## Документальный эпилог после финала: открытый лист (-1 — закрыт).
 var epilogue_page := -1
@@ -203,6 +217,7 @@ func _start_telemetry() -> void:
 
 ## Для тестов интерфейса: чистое хранилище в памяти и заданное состояние.
 func reset_for_test(new_state: Dictionary = {}, mem_storage = null) -> void:
+	_test_mode = true
 	storage = mem_storage if mem_storage != null else Saves.MemoryStorage.new()
 	_invalidate_slots()
 	Overlays.reset_service()
@@ -280,6 +295,22 @@ func flush_play_time() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		flush_play_time()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if sound != null:
+			sound.set_focus_muted(true)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		if sound != null:
+			sound.set_focus_muted(false)
+		if telemetry != null:
+			telemetry.touch()
+		# Синхронизация флага полного экрана, если окно изменили средствами ОС.
+		if DisplayServer.get_name() != "headless" and not OS.has_feature("web") and not _test_mode:
+			var is_fs := DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+			if bool(settings.get("fullscreen", true)) != is_fs:
+				settings.fullscreen = is_fs
+				if storage != null:
+					storage.write(SETTINGS_SLOT, JSON.stringify(settings))
+				changed.emit()
 
 
 func dispatch(action: Dictionary) -> void:
@@ -289,6 +320,7 @@ func dispatch(action: Dictionary) -> void:
 		telemetry.action(action, r.error, r.events, r.state, view)
 	if r.error != "":
 		last_error = r.error
+		sfx("click", 0.65)
 		changed.emit()
 		return
 	if steam != null:
@@ -299,15 +331,35 @@ func dispatch(action: Dictionary) -> void:
 	state = r.state
 	if state.phase != prev.phase or state.week != prev.week:
 		sdr_run = {}
+		if prev.phase == "night" and state.phase == "morning" and state.ending == null:
+			morning_events = r.events.duplicate()
+		elif state.phase != "morning":
+			morning_events = []
 	_event_sound(r.events)
+	_event_notice(r.events)
 	if state.ending == null:
 		for e in r.events:
 			if e.type == "act_completed":
 				phase_card = int(e.act)
 	_sync_ambient()
+	# Ход живой встречи — запоминаем дельты для индикатора последнего шага.
+	if prev.meeting != null and state.meeting != null:
+		last_meeting_delta = {
+			"dr": int(state.meeting.rapport) - int(prev.meeting.rapport),
+			"da": int(state.meeting.anxiety) - int(prev.meeting.anxiety),
+		}
+	elif prev.meeting == null and state.meeting != null:
+		last_meeting_delta = {}
+		last_meeting_result = {}
 	# Встреча закончилась — на магнитофоне сразу её катушка, головка на последней строке.
 	if prev.meeting != null and state.meeting == null:
 		meeting_trump = ""
+		last_meeting_delta = {}
+		var outcome := ""
+		for e in r.events:
+			if e.type == "meeting_ended":
+				outcome = str(e.get("outcome", ""))
+		last_meeting_result = {"target_id": prev.meeting.target_id, "dialog_id": prev.meeting.dialog_id, "outcome": outcome, "events": r.events.duplicate()}
 		if not state.tapes.is_empty():
 			tape_selected = state.tapes.size() - 1
 			tape_cursor = maxi(0, state.tapes[-1].lines.size() - 1)
@@ -319,9 +371,15 @@ func dispatch(action: Dictionary) -> void:
 
 ## Один звук на действие — по самому заметному событию.
 const EVENT_SOUNDS := [
-	["target_recruited", "stamp"], ["analysis_approved", "stamp"], ["directive_verified", "stamp"],
-	["report_submitted", "teletype"], ["meeting_started", "reel"], ["tranche_sent", "paper"],
-	["clue_found", "pencil"], ["clue_pinned", "pencil"], ["phase_changed", "click"],
+	["target_recruited", "stamp"], ["target_unlocked", "stamp"], ["analysis_approved", "stamp"],
+	["directive_verified", "stamp"], ["decision_made", "stamp"], ["document_resolved", "stamp"],
+	["package_accepted", "stamp"], ["package_rejected", "stamp"], ["polygraph_result", "stamp"],
+	["polygraph_rehearsed", "stamp"], ["report_submitted", "teletype"], ["task_answered", "teletype"],
+	["quota_contested", "teletype"], ["meeting_started", "reel"], ["meeting_ended", "reel"],
+	["polygraph_started", "reel"], ["tranche_sent", "paper"], ["letter_replied", "paper"],
+	["list_planned", "pencil"], ["polygraph_prep", "pencil"], ["clue_found", "pencil"],
+	["clue_pinned", "pencil"], ["evidence_found", "pencil"], ["evidence_nothing", "click"],
+	["analysis_rejected", "click"], ["phase_changed", "click"],
 ]
 
 
@@ -330,6 +388,24 @@ func _event_sound(events: Array) -> void:
 		if events.any(func(e): return e.type == pair[0]):
 			sfx(pair[1])
 			return
+
+
+## Короткое уведомление поверх стола при ключевых находках (без лишнего changed.emit).
+func _event_notice(events: Array) -> void:
+	for e in events:
+		if e.type == "target_unlocked":
+			var t := Campaign.target_by_id(content, str(e.target_id))
+			if not t.is_empty():
+				notice = T.t("event.target_unlocked", {"name": T.loc(t.name)})
+				notice_at = Time.get_ticks_msec()
+				return
+	for e in events:
+		if e.type == "clue_found":
+			var c := Campaign.clue_by_id(content, str(e.clue_id))
+			if not c.is_empty():
+				notice = T.t("event.clue_found", {"name": T.loc(c.title)})
+				notice_at = Time.get_ticks_msec()
+				return
 
 
 func new_game(ironman := false) -> void:
@@ -348,7 +424,20 @@ func new_game(ironman := false) -> void:
 	_sync_ambient()
 	last_events = r.events
 	_clear_ui()
+	act1_briefing = not _test_mode
 	saved_at = Time.get_ticks_msec()
+	changed.emit()
+
+
+func close_act1_briefing() -> void:
+	act1_briefing = false
+	sfx("paper")
+	changed.emit()
+
+
+func dismiss_morning_summary() -> void:
+	morning_events = []
+	sfx("paper")
 	changed.emit()
 
 
@@ -364,11 +453,14 @@ func select_evidence(item_id: String) -> void:
 	evidence_selected = item_id
 	evidence_side = 0
 	sfx("paper")
+	if telemetry != null:
+		telemetry.touch()
 	changed.emit()
 
 
 func set_evidence_side(i: int) -> void:
 	evidence_side = i
+	sfx("paper")
 	changed.emit()
 
 
@@ -380,6 +472,7 @@ func show_more_inbox(n: int) -> void:
 func set_inbox_folder(f: String) -> void:
 	inbox_folder = f
 	inbox_limit = 0
+	sfx("click")
 	changed.emit()
 
 
@@ -389,6 +482,7 @@ func continue_full() -> void:
 	var r := Campaign.continue_full(prev, content)
 	if r.error != "":
 		last_error = r.error
+		sfx("click", 0.65)
 		changed.emit()
 		return
 	Saves.persist(storage, prev, r.state, content)
@@ -438,6 +532,7 @@ func load_game(slot: String) -> String:
 	flush_play_time()
 	var r := Saves.load_slot(storage, slot, content)
 	if not r.ok:
+		sfx("click", 0.65)
 		return r.error
 	_play_acc = 0.0
 	storage.write(Saves.AUTOSAVE, Saves.serialize(r.state))
@@ -449,6 +544,7 @@ func load_game(slot: String) -> String:
 	last_events = []
 	_clear_ui()
 	saved_at = Time.get_ticks_msec()
+	sfx("paper")
 	changed.emit()
 	return ""
 
@@ -459,8 +555,49 @@ func save_to_slot(slot: String) -> bool:
 	if ok:
 		_invalidate_slots()
 		saved_at = Time.get_ticks_msec()
+		sfx("paper")
+		notice = T.t("saves.saved")
+		notice_at = saved_at
 		changed.emit()
+	else:
+		sfx("click", 0.65)
 	return ok
+
+
+func delete_slot(slot: String) -> void:
+	if storage == null or slot == Saves.AUTOSAVE:
+		return
+	storage.remove(slot)
+	_invalidate_slots()
+	sfx("click")
+	changed.emit()
+
+
+## F5: быстрое сохранение в отдельный слот (в «Железном занавесе» недоступно).
+func quick_save() -> void:
+	if state.is_empty() or state.get("ending") != null:
+		return
+	if Campaign.is_ironman(state):
+		sfx("click", 0.65)
+		show_notice(T.t("saves.ironmanNoCheckpoints"))
+		return
+	if save_to_slot(QUICKSAVE):
+		show_notice("%s [F5]" % T.t("saves.saved"))
+
+
+## F9: загрузка быстрого сохранения.
+func quick_load() -> void:
+	if state.is_empty():
+		return
+	if Campaign.is_ironman(state):
+		sfx("click", 0.65)
+		show_notice(T.t("saves.ironmanNoCheckpoints"))
+		return
+	var err := load_game(QUICKSAVE)
+	if err != "":
+		show_notice(err)
+	else:
+		show_notice("%s [F9]" % T.t("saves.load"))
 
 
 func is_unlocked(v: String) -> bool:
@@ -479,8 +616,14 @@ func open(v: String) -> void:
 		if v != view:
 			if OPEN_SOUNDS.has(v):
 				sfx(OPEN_SOUNDS[v])
-			if settings.get("tutorial", true) and not settings.get("help_seen", []).has(v) and not Tutorial.help_for(content, v).is_empty():
+			# Не показываем памятку поверх пустого пульта до появления «Списка» или полиграфа.
+			var empty_ci: bool = v == "counterintel" and state.get("list") == null and state.get("polygraph") == null
+			if not empty_ci and settings.get("tutorial", true) and not settings.get("help_seen", []).has(v) and not Tutorial.help_for(content, v).is_empty():
 				help_open = v
+			if v == "counterintel":
+				var lst_closed: bool = state.get("list") == null or state.flags.has(ArrestWindow.WINDOW_CLOSED_FLAG)
+				if lst_closed and state.get("polygraph") != null:
+					console_tab = "polygraph"
 			if telemetry != null:
 				telemetry.view_opened(state, v)
 		last_error = ""
@@ -493,15 +636,20 @@ func open(v: String) -> void:
 
 
 func close() -> void:
+	var prev_view := view
 	close_preview = false
 	epilogue_page = -1
 	phase_card = 0
+	act1_briefing = false
+	return_to_epilogue = false
 	view = ""
 	last_error = ""
 	if sdr_run.get("result", "") != "":
 		sdr_run = {}
 	analyst_open = false
 	service_open = false
+	if prev_view != "" and telemetry != null:
+		telemetry.view_opened(state, "")
 	changed.emit()
 
 
@@ -522,6 +670,9 @@ func cancel_close_act() -> void:
 
 func toggle_analyst() -> void:
 	analyst_open = not analyst_open
+	sfx("paper")
+	if analyst_open and telemetry != null:
+		telemetry.view_opened(state, "analyst")
 	changed.emit()
 
 
@@ -539,6 +690,15 @@ func ack_tutorial(step_id: String) -> void:
 	set_setting("tutorial_ack", acked)
 
 
+func reset_tutorial() -> void:
+	settings["tutorial_ack"] = []
+	settings["help_seen"] = []
+	settings["tutorial"] = true
+	storage.write(SETTINGS_SLOT, JSON.stringify(settings))
+	sfx("click")
+	changed.emit()
+
+
 func toggle_tutorial_fold() -> void:
 	tutorial_folded = not tutorial_folded
 	changed.emit()
@@ -547,6 +707,9 @@ func toggle_tutorial_fold() -> void:
 ## Памятка модуля: сама — при первом открытии (если обучение включено), потом — по кнопке.
 func show_help(v: String) -> void:
 	help_open = v
+	sfx("paper")
+	if telemetry != null:
+		telemetry.view_opened(state, "help", v)
 	changed.emit()
 
 
@@ -696,15 +859,18 @@ func quit_game() -> void:
 func open_service() -> void:
 	if not service_open:
 		Overlays.reset_service()  # старая ошибка загрузки и начатое подтверждение не переживают закрытие
+		sfx("paper")
+		if telemetry != null:
+			telemetry.view_opened(state, "service")
 	service_open = true
 	analyst_open = false
 	changed.emit()
 
 
 ## Короткий звук стола (если звук есть).
-func sfx(name: String) -> void:
+func sfx(name: String, pitch := 1.0) -> void:
 	if sound != null:
-		sound.play(name)
+		sound.play(name, pitch)
 
 
 ## F8: «застрял здесь» — отметка в журнале плейтеста с местом в игре.
@@ -776,6 +942,7 @@ func set_text_scale(scale: float) -> void:
 	settings.text_scale = scale
 	Style.text_scale = scale
 	storage.write(SETTINGS_SLOT, JSON.stringify(settings))
+	sfx("click")
 	changed.emit()
 
 
@@ -783,12 +950,19 @@ func set_text_scale(scale: float) -> void:
 func set_instant_text(on: bool) -> void:
 	settings.instant_text = on
 	storage.write(SETTINGS_SLOT, JSON.stringify(settings))
+	sfx("click")
 	changed.emit()
 
 
 ## Открыть документ в лотке; непрочитанный отмечается прочитанным.
-func select_document(cable_id: String) -> void:
+func select_document(cable_id: String, from_task := "") -> void:
 	inbox_selected = cable_id
+	if from_task != "":
+		inbox_back_id = from_task
+	elif cable_id == "" or cable_id.begins_with("dec_") or cable_id.begins_with("task_") or cable_id == PackageView.ITEM:
+		inbox_back_id = ""
+	if telemetry != null:
+		telemetry.touch()
 	if cable_id == "" or cable_id.begins_with("dec_") or cable_id.begins_with("task_") or cable_id == PackageView.ITEM:
 		changed.emit()
 		return
@@ -805,6 +979,7 @@ func take_clue(clue_id: String) -> void:
 
 func select_board_clue(clue_id: String) -> void:
 	board_selected = "" if board_selected == clue_id else clue_id
+	sfx("click")
 	changed.emit()
 
 
@@ -816,20 +991,45 @@ func pin_clue(clue_id: String, target_id: String, axis: String) -> void:
 	dispatch({"type": "pin_clue", "clue_id": clue_id, "target_id": target_id, "axis": axis})
 
 
+## Открепить приколотую улику до утверждения заключения.
+func unpin_clue(clue_id: String, target_id: String, axis := "") -> void:
+	if clue_id == "":
+		return
+	var a := {"type": "unpin_clue", "clue_id": clue_id, "target_id": target_id}
+	if axis != "":
+		a.axis = axis
+	dispatch(a)
+
+
 func open_analysis(target_id: String) -> void:
 	board_analysis = target_id
-	board_form = {}
+	if target_id == "":
+		board_form = {}
+	else:
+		if not board_forms.has(target_id):
+			board_forms[target_id] = {}
+		board_form = board_forms[target_id]
+	sfx("paper")
 	changed.emit()
 
 
 func set_board_form(field: String, value: String) -> void:
-	board_form[field] = value
+	if board_analysis != "":
+		if not board_forms.has(board_analysis):
+			board_forms[board_analysis] = {}
+		board_forms[board_analysis][field] = value
+		board_form = board_forms[board_analysis]
+	else:
+		board_form[field] = value
+	sfx("click")
 	changed.emit()
 
 
 func set_map_zoom(zoom: String) -> void:
-	map_zoom = zoom
-	changed.emit()
+	if map_zoom != zoom:
+		map_zoom = zoom
+		sfx("click")
+		changed.emit()
 
 
 func set_map_draft(op_id: String, stops: Array) -> void:
@@ -840,18 +1040,38 @@ func set_map_draft(op_id: String, stops: Array) -> void:
 	if fixed != "":
 		time = fixed  # встреча — в условленное время
 	map_draft = {"op_id": op_id, "stops": stops, "operative": who, "time": time}
+	sfx("click")
 	changed.emit()
+
+
+## Открыть карту с сразу выбранной операцией (например, со страницы досье или магнитофона).
+func open_map_for(op_id: String) -> void:
+	if op_id != "":
+		var cur_stops: Array = map_draft.get("stops", []) if map_draft.get("op_id", "") == op_id else []
+		var who: String = map_draft.get("operative", Delegation.RESIDENT) if map_draft.get("op_id", "") == op_id else Delegation.RESIDENT
+		var time: String = map_draft.get("time", "day") if map_draft.get("op_id", "") == op_id else "day"
+		var op := Campaign.op_by_id(content, op_id)
+		var fixed: String = op.get("time", "")
+		if fixed != "":
+			time = fixed
+		map_draft = {"op_id": op_id, "stops": cur_stops, "operative": who, "time": time}
+		var st = MapGeo.site(content, op.get("location", {}).get("site_id", ""))
+		if st != null and MapCanvas.in_center(st):
+			map_zoom = "center"
+	open("map")
 
 
 ## Время выхода: утро, день или вечер (наружка за выход — по обстановке).
 func set_map_time(time: String) -> void:
 	map_draft["time"] = time
+	sfx("click")
 	changed.emit()
 
 
 ## Кому поручить выход: резидент сам или подчинённый.
 func set_map_operative(id: String) -> void:
 	map_draft["operative"] = id
+	sfx("click")
 	changed.emit()
 
 
@@ -868,6 +1088,7 @@ func set_sdr_run(run: Dictionary) -> void:
 				all_center = false
 		map_zoom = "center" if all_center else "region"
 	sdr_run = run
+	sfx("click")
 	changed.emit()
 
 
@@ -875,6 +1096,7 @@ func set_sdr_run(run: Dictionary) -> void:
 
 func select_finance_agent(id: String) -> void:
 	finance_agent = id
+	sfx("click")
 	changed.emit()
 
 
@@ -888,6 +1110,7 @@ func finance_form_for(id: String) -> Dictionary:
 
 func set_finance_form(id: String, field: String, value: Variant) -> void:
 	finance_form_for(id)[field] = value
+	sfx("click")
 	changed.emit()
 
 
@@ -898,9 +1121,18 @@ func send_tranche(id: String) -> void:
 		"parts": int(f.parts) if f.instrument == "cash" else 1})
 
 
-func open_archive(entry_id: String) -> void:
+func open_archive(entry_id: String, from_epilogue := false) -> void:
+	return_to_epilogue = from_epilogue
+	archive_section = "all"
 	archive_selected = entry_id
+	epilogue_page = -1
 	open("archive")
+
+
+func set_archive_section(sec: String) -> void:
+	archive_section = sec
+	sfx("click")
+	changed.emit()
 
 
 func set_epilogue_page(i: int) -> void:
@@ -911,26 +1143,47 @@ func set_epilogue_page(i: int) -> void:
 
 func select_card(card_id: String) -> void:
 	card_selected = card_id
+	sfx("click")
+	changed.emit()
+
+
+func set_counterintel_filter(flt: String) -> void:
+	counterintel_filter = flt
+	sfx("click")
 	changed.emit()
 
 
 func set_console_tab(tab: String) -> void:
 	console_tab = tab
 	sfx("click")
+	if telemetry != null:
+		telemetry.view_opened(state, "counterintel", tab)
 	changed.emit()
 
 
 func select_archive(entry_id: String) -> void:
 	archive_selected = entry_id
+	sfx("paper")
+	if telemetry != null:
+		telemetry.touch()
 	changed.emit()
 
 
 # ——— Беседа ———
 
+## Открыть магнитофон сразу на списке кандидатов и ждущих разговоров (сняв старую катушку).
+func open_dialog_list() -> void:
+	tape_selected = -1
+	report_selected = ""
+	open("dialog")
+
+
 func start_meeting(target_id: String, dialog_id := "") -> void:
 	meeting_trump = ""
 	tape_selected = -1
 	report_selected = ""
+	last_meeting_delta = {}
+	last_meeting_result = {}
 	var a := {"type": "start_meeting", "target_id": target_id}
 	if dialog_id != "":
 		a.dialog_id = dialog_id
@@ -942,6 +1195,7 @@ func start_meeting(target_id: String, dialog_id := "") -> void:
 
 func select_trump(clue_id: String) -> void:
 	meeting_trump = "" if meeting_trump == clue_id else clue_id
+	sfx("click")
 	changed.emit()
 
 
@@ -949,19 +1203,25 @@ func select_trump(clue_id: String) -> void:
 func meeting_reply(tone: String) -> void:
 	var clue := meeting_trump
 	meeting_trump = ""
+	var had := state.meeting != null
 	dispatch({"type": "meeting_turn", "tone": tone, "clue_id": clue})
+	if had and state.meeting != null and last_error == "":
+		sfx("click")
 
 
 func select_tape(i: int) -> void:
 	tape_selected = i
 	tape_cursor = 0
 	report_selected = ""
+	last_meeting_result = {}
+	sfx("reel")
 	changed.emit()
 
 
 func select_report(clue_id: String) -> void:
 	report_selected = clue_id
 	tape_selected = -1
+	last_meeting_result = {}
 	sfx("reel")
 	changed.emit()
 
@@ -969,7 +1229,18 @@ func select_report(clue_id: String) -> void:
 func tape_seek(delta: int) -> void:
 	if tape_selected < 0 or tape_selected >= state.tapes.size():
 		return
-	tape_cursor = clampi(tape_cursor + delta, 0, maxi(0, state.tapes[tape_selected].lines.size() - 1))
+	var next := clampi(tape_cursor + delta, 0, maxi(0, state.tapes[tape_selected].lines.size() - 1))
+	if next != tape_cursor:
+		tape_cursor = next
+		sfx("click")
+		changed.emit()
+
+
+func tape_jump(index: int) -> void:
+	if tape_selected < 0 or tape_selected >= state.tapes.size():
+		return
+	tape_cursor = clampi(index, 0, maxi(0, state.tapes[tape_selected].lines.size() - 1))
+	sfx("click")
 	changed.emit()
 
 
@@ -987,6 +1258,7 @@ func tape_next_slip() -> void:
 			nxt = i
 			break
 	tape_cursor = nxt
+	sfx("click")
 	changed.emit()
 
 
@@ -999,18 +1271,23 @@ func open_cipher(tab: String) -> void:
 
 func set_cipher_tab(tab: String) -> void:
 	cipher_tab = tab
+	sfx("click")
+	if telemetry != null:
+		telemetry.view_opened(state, "cipher", tab)
 	changed.emit()
 
 
 func select_directive(cable_id: String) -> void:
 	cipher_tab = "incoming"
 	cipher_selected = cable_id
+	sfx("click")
 	changed.emit()
 
 
-## Выставить роторы по ключевому блокноту (первый шаг ритуала).
+## Выставить диски по ключевому блокноту (первый шаг ритуала).
 func set_cipher_key(cable_id: String) -> void:
 	cipher_key_set = cable_id
+	cipher_rotor_at = 0 if settings.instant_text else Time.get_ticks_msec()
 	sfx("rotor")
 	changed.emit()
 
@@ -1042,12 +1319,14 @@ func report_draft() -> Dictionary:
 
 func set_report_choice(key: String, choice: String) -> void:
 	report_draft().choices[key] = choice
+	sfx("click")
 	changed.emit()
 
 
 func set_report_request(request_id: String) -> void:
 	var d := report_draft()
 	d.request = "" if d.request == request_id else request_id
+	sfx("click")
 	changed.emit()
 
 
@@ -1058,6 +1337,9 @@ func send_report() -> void:
 
 func _clear_ui() -> void:
 	close_preview = false
+	act1_briefing = false
+	morning_events = []
+	inbox_back_id = ""
 	view = ""
 	analyst_open = false
 	service_open = false
@@ -1071,22 +1353,29 @@ func _clear_ui() -> void:
 	board_selected = ""
 	board_analysis = ""
 	board_form = {}
+	board_forms = {}
 	map_draft = {"op_id": "", "stops": []}
 	map_zoom = "region"
 	sdr_run = {}
 	cipher_tab = "incoming"
 	cipher_selected = ""
 	cipher_key_set = ""
+	cipher_rotor_at = 0
 	cipher_anim = {}
 	cipher_draft = {"week": 0, "choices": {}, "request": ""}
 	meeting_trump = ""
+	last_meeting_delta = {}
+	last_meeting_result = {}
 	tape_selected = -1
 	tape_cursor = 0
 	report_selected = ""
 	finance_agent = ""
 	finance_forms = {}
 	archive_selected = ""
+	archive_section = "all"
+	return_to_epilogue = false
 	card_selected = ""
+	counterintel_filter = "all"
 	console_tab = "list"
 	epilogue_page = -1
 	phase_card = 0

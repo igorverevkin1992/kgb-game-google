@@ -11,7 +11,11 @@ const DIR := "user://telemetry"
 const IDLE_SECONDS := 120
 ## События, которые стоит видеть в отчёте о плейтесте.
 const NOTABLE := ["target_unlocked", "analysis_approved", "analysis_rejected", "target_recruited", "target_lost",
-	"op_resolved", "act_completed", "game_over", "directive_verified", "promise_kept", "hint_used", "meeting_ended", "agent_broke", "decision_made", "contact_established", "operative_report"]
+	"op_resolved", "act_completed", "game_over", "directive_verified", "promise_kept", "hint_used", "meeting_ended",
+	"agent_broke", "decision_made", "contact_established", "operative_report",
+	"package_received", "package_accepted", "package_rejected", "task_answered", "task_failed",
+	"document_resolved", "evidence_found", "list_arrested", "list_cascade", "quota_checked",
+	"quota_contested", "list_window_closed", "polygraph_scheduled", "polygraph_result", "lie_uncovered"]
 
 var enabled := true
 var _file: FileAccess = null
@@ -25,6 +29,11 @@ func start_session(state: Dictionary, view: String) -> void:
 	_last_ms = _start_ms
 	write({"type": "session", "version": str(ProjectSettings.get_setting("application/config/version", "")),
 		"os": OS.get_name(), "date": Time.get_datetime_string_from_system()}, state, view)
+
+
+## Сброс счётчика простоя при чтении документов/архива или возврате в окно после alt-tab.
+func touch() -> void:
+	_last_ms = Time.get_ticks_msec()
 
 
 func write(entry: Dictionary, state: Dictionary, view: String) -> void:
@@ -60,17 +69,22 @@ func action(a: Dictionary, error: String, events: Array, state: Dictionary, view
 	for ev in events:
 		if NOTABLE.has(ev.type):
 			var x := {"type": "event", "e": ev.type}
-			for k in ["act", "ending", "outcome", "target_id", "op_id", "wrong", "level"]:
+			for k in ["act", "ending", "outcome", "target_id", "op_id", "wrong", "level", "result", "met"]:
 				if ev.has(k):
 					x[k] = ev[k]
 			write(x, state, view)
 
 
-func view_opened(state: Dictionary, view: String) -> void:
-	write({"type": "view"}, state, view)
+func view_opened(state: Dictionary, view: String, tab := "") -> void:
+	_last_ms = Time.get_ticks_msec()
+	var rec := {"type": "view"}
+	if tab != "":
+		rec.tab = tab
+	write(rec, state, view)
 
 
 func stuck(state: Dictionary, view: String) -> void:
+	_last_ms = Time.get_ticks_msec()
 	write({"type": "stuck"}, state, view)
 
 
