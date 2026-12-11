@@ -194,3 +194,66 @@ func test_telemetry_summary_acts_funnel() -> void:
 	var txt := TelemetrySummary.format(sm)
 	ok(txt.contains("среда"), "UX 6.5: названия дней недели обновлены")
 	ok(txt.contains("Воронка по фазам"), "UX 6.5: сводка включает воронку по фазам")
+
+
+func test_inspector_hostile_applied_in_lie_check() -> void:
+	var c := ContentLoader.game_content()
+	var s: Dictionary = Campaign.new_campaign(c).state
+	var base := Cipher.lie_uncover_chance(s, c, "embellished")
+	s.flags.append("inspector_hostile")
+	ok(Cipher.lie_uncover_chance(s, c, "embellished") > base + 0.14, "H1: inspector_hostile повышает шанс вскрытия приписки")
+	s.flags = ["inspector_satisfied"]
+	ok(Cipher.lie_uncover_chance(s, c, "embellished") < base, "inspector_satisfied снижает шанс вскрытия")
+
+
+func test_unpin_clue_matches_axis_on_multi_axis_clue() -> void:
+	var c := ContentLoader.game_content()
+	var s: Dictionary = Campaign.new_campaign(c).state
+	var cal := "tar_caldwell_arthur"
+	s.targets[cal].unlocked = true
+	s.clues.append("clue_caldwell_jaguar")
+	s = Campaign.dispatch(s, c, {"type": "pin_clue", "clue_id": "clue_caldwell_jaguar", "target_id": cal, "axis": "money"}).state
+	s = Campaign.dispatch(s, c, {"type": "pin_clue", "clue_id": "clue_caldwell_jaguar", "target_id": cal, "axis": "ego"}).state
+	var r := Campaign.dispatch(s, c, {"type": "unpin_clue", "clue_id": "clue_caldwell_jaguar", "target_id": cal, "axis": "ego"})
+	eq(r.error, "", "H2: снятие второй оси двухосевой улики")
+	ok(r.state.pinned.any(func(p): return p.clue_id == "clue_caldwell_jaguar" and p.axis == "money"), "ось money осталась приколотой")
+	ok(not r.state.pinned.any(func(p): return p.clue_id == "clue_caldwell_jaguar" and p.axis == "ego"), "ось ego снята")
+
+
+func test_polygraph_prep_blocked_during_rehearsal() -> void:
+	var c := ContentLoader.game_content()
+	var e := Polygraph.exam_def(c)
+	var s: Dictionary = H.act4_state(["tar_caldwell_arthur", "tar_jenkins_clara"])
+	s.week = int(e.week)
+	s.phase = "day"
+	s.polygraph = Polygraph.new_state(s, c, e)
+	s = Campaign.dispatch(s, c, {"type": "polygraph_prep", "prep_id": "prep_sleep_order"}).state
+	s = Campaign.dispatch(s, c, {"type": "polygraph_start", "rehearsal": true}).state
+	ok(Campaign.dispatch(s, c, {"type": "polygraph_prep", "prep_id": "prep_ban_pills"}).error != "", "M2: подготовка заблокирована во время репетиции")
+	ok(Campaign.dispatch(s, c, {"type": "polygraph_unprep", "prep_id": "prep_sleep_order"}).error != "", "M2: отмена подготовки заблокирована во время репетиции")
+
+
+func test_list_action_direct_switch_and_contest_sunday_guard() -> void:
+	var c := ContentLoader.game_content()
+	var s: Dictionary = H.act4_state()
+	var r1 := Campaign.dispatch(s, c, {"type": "list_action", "card_id": "card_k_officer", "action": "arrest"})
+	eq(r1.error, "")
+	var r2 := Campaign.dispatch(r1.state, c, {"type": "list_action", "card_id": "card_k_officer", "action": "natural"})
+	eq(r2.error, "", "M8: прямое переключение меры без отмены работает за один dispatch")
+	eq(ArrestWindow.status(r2.state, "card_k_officer"), "prep")
+	var night: Dictionary = r2.state.duplicate(true)
+	night.phase = "night"
+	ok(Campaign.dispatch(night, c, {"type": "contest_quota"}).error != "", "в воскресенье квоту оспорить нельзя")
+
+
+func test_narrative_flags_carryover_and_ending_notes() -> void:
+	var c := ContentLoader.game_content()
+	var s: Dictionary = H.act4_state(["tar_caldwell_arthur"])
+	s.centre_trust = int(c.balance.list.contest_min_trust) - 3
+	ok(not ArrestWindow.contest_granted(s, c), "без yasenevo_backed доверия не хватает")
+	s.flags.append("yasenevo_backed")
+	ok(ArrestWindow.contest_granted(s, c), "yasenevo_backed снижает порог оспаривания квоты")
+	s.flags.append_array(["mendoza_paid", "vargas_handed", "natasha_told", "successor_ready"])
+	var ns := Endings.notes(s)
+	ok(ns.has("mendoza_paid") and ns.has("vargas_handed") and ns.has("natasha_told") and ns.has("successor_ready"), "новые флаги отражаются в Endings.notes")
+

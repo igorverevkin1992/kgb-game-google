@@ -45,7 +45,7 @@ static func build() -> Control:
 		root.add_child(zr)
 
 	var pw: float = VERDICT_W if verdict_wide else PANEL_W
-	var px_pos: float = (1572.0 - pw - 16.0) if verdict_wide else 1088.0
+	var px_pos: float = (ModuleView.FRAME.size.x - pw - 40.0) if verdict_wide else 1088.0
 	var right_wrap: Control
 	var right_col := Style.vbox(8)
 	if verdict_wide:
@@ -278,9 +278,7 @@ static func _plan_panel(panel: VBoxContainer, canvas: MapCanvas) -> Control:
 			var op_id: String = Game.map_draft.op_id
 			var who: String = Game.map_draft.get("operative", Delegation.RESIDENT)
 			var time: String = Game.map_draft.get("time", "day")
-			Game.dispatch({"type": "plan_op", "op_id": op_id, "route": stops, "operative": who, "time": time})
-			if Game.last_error == "":
-				Game.set_map_draft("", []))
+			Game.dispatch({"type": "plan_op", "op_id": op_id, "route": stops, "operative": who, "time": time}))
 		actions.add_child(confirm)
 		var reset := Style.button(T.t("sdr.plan.reset"), "reset-route")
 		reset.disabled = draft.stops.is_empty()

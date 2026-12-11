@@ -154,6 +154,18 @@ static func classify(facts: Array, choices: Dictionary) -> String:
 	return "silence" if hidden else "truth"
 
 
+## Шанс вскрытия приписки или умолчания при сверке (единая формула для прогноза и броска).
+static func lie_uncover_chance(s: Dictionary, content: Dictionary, kind: String) -> float:
+	var b: Dictionary = content.balance
+	var chance: float = float(b.lies.uncover_chance_embellished if kind == "embellished" else b.lies.uncover_chance_silence)
+	var fl: Array = s.get("flags", [])
+	if fl.has("inspector_hostile"):
+		chance += 0.15
+	if fl.has("inspector_satisfied") or fl.has("audit_quiet") or fl.has("inspector_confession"):
+		chance -= 0.05
+	return clampf(chance, 0.05, 0.95)
+
+
 ## Последствия донесения — те же числа, что применит движок ночью:
 ## {trust, pressure, lie, lie_chance, check_week}.
 static func report_effects(s: Dictionary, content: Dictionary, report: String) -> Dictionary:
@@ -170,13 +182,11 @@ static func report_effects(s: Dictionary, content: Dictionary, report: String) -
 			out.trust = ct.report_embellished
 			out.pressure = mp.report_embellished
 			out.lie = true
-			out.lie_chance = b.lies.uncover_chance_embellished
+			out.lie_chance = lie_uncover_chance(s, content, "embellished")
 		_:
 			out.trust = ct.report_silence
 			out.lie = failures
-			out.lie_chance = b.lies.uncover_chance_silence if failures else 0.0
-	if out.lie and s.get("flags", []).has("inspector_hostile"):
-		out.lie_chance = minf(0.95, float(out.lie_chance) + 0.15)
+			out.lie_chance = lie_uncover_chance(s, content, "silence") if failures else 0.0
 	# Задания Центра, срок которых истекает этим воскресеньем без ответа, — те же числа, что
 	# применит движок (никаких скрытых последствий у доклада).
 	out.report_trust = out.trust

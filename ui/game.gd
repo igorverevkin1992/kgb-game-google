@@ -331,10 +331,18 @@ func dispatch(action: Dictionary) -> void:
 	state = r.state
 	if state.phase != prev.phase or state.week != prev.week:
 		sdr_run = {}
+		map_draft = {"op_id": "", "stops": []}
 		if prev.phase == "night" and state.phase == "morning" and state.ending == null:
 			morning_events = r.events.duplicate()
 		elif state.phase != "morning":
 			morning_events = []
+	if state.ending != null:
+		board_analysis = ""
+	for e in r.events:
+		if e.type == "analysis_approved":
+			board_analysis = ""
+		elif e.type == "op_planned":
+			map_draft = {"op_id": "", "stops": []}
 	_event_sound(r.events)
 	_event_notice(r.events)
 	if state.ending == null:
@@ -759,12 +767,44 @@ func menu_continue() -> void:
 		changed.emit()
 		return
 	state = loaded.state
+	last_events = []
+	_play_acc = 0.0
 	_sync_ambient()
 	sync_achievements()
 	save_notice = ""
 	menu_open = false
 	menu_page = ""
 	_clear_ui()
+	sfx("click")
+	changed.emit()
+
+
+## Открыть вещдок в Сейфе за один перерендер.
+func open_evidence(ev_id: String) -> void:
+	evidence_selected = ev_id
+	evidence_side = 0
+	open("evidence")
+
+
+## Вернуться из Архива в документальный эпилог за один перерендер.
+func return_to_epilogue_view() -> void:
+	view = ""
+	return_to_epilogue = false
+	epilogue_page = 0
+	sfx("paper")
+	changed.emit()
+
+
+## Закрыть только служебную папку (сохраняя открытый под ней модуль).
+func close_service() -> void:
+	service_open = false
+	sfx("click")
+	changed.emit()
+
+
+## Закрыть только окно предпросмотра завершения фазы.
+func close_close_preview() -> void:
+	close_preview = false
 	sfx("click")
 	changed.emit()
 
@@ -957,10 +997,7 @@ func set_instant_text(on: bool) -> void:
 ## Открыть документ в лотке; непрочитанный отмечается прочитанным.
 func select_document(cable_id: String, from_task := "") -> void:
 	inbox_selected = cable_id
-	if from_task != "":
-		inbox_back_id = from_task
-	elif cable_id == "" or cable_id.begins_with("dec_") or cable_id.begins_with("task_") or cable_id == PackageView.ITEM:
-		inbox_back_id = ""
+	inbox_back_id = from_task
 	if telemetry != null:
 		telemetry.touch()
 	if cable_id == "" or cable_id.begins_with("dec_") or cable_id.begins_with("task_") or cable_id == PackageView.ITEM:
@@ -1381,6 +1418,24 @@ func _clear_ui() -> void:
 	phase_card = 0
 	help_open = ""
 	tutorial_folded = false
+	notice = ""
+	notice_at = 0
+	PackageView._confirm_accept = false
+	CounterintelView._confirm_contest_week = -1
+	FinanceView._confirm_tranche = ""
+	BoardView._expanded_pin = ""
+	Overlays.reset_service()
+
+
+func _exit_tree() -> void:
+	Style.clear_caches()
+	MainMenu._shade_tex = null
+	T._sum_re = null
+	AuthorMode._ph_re = null
+	AuthorMode._norm_re = null
+	WordCount._re = null
+	ContentRules._echo_re = null
+	ContentRules._age16_re.clear()
 
 
 func _load_settings() -> void:

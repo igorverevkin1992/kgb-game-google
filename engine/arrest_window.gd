@@ -90,8 +90,8 @@ static func action_error(s: Dictionary, content: Dictionary, id: String, action:
 		return "Неизвестная мера"
 	if action == "cancel":
 		return "" if ["arrest", "prep", "game_plan"].has(st) else "Отменять нечего"
-	if st != "pending":
-		return "По этому делу мера уже выбрана"
+	if not ["pending", "arrest", "prep", "game_plan"].has(st):
+		return "По этому делу мера уже исполнена"
 	if action == "natural" and c.natural == "":
 		return "Естественный провал здесь не обосновать"
 	if action == "natural" and int(s.week) + int(content.balance.list.natural_prep_weeks) > int(config(content).to):
@@ -169,4 +169,6 @@ static func quota_progress(s: Dictionary, content: Dictionary, q: Dictionary) ->
 ## Согласится ли Центр отменить квоту: по Доверию или при панике в Лэнгли (охота на «крота»).
 static func contest_granted(s: Dictionary, content: Dictionary) -> bool:
 	var b: Dictionary = content.balance.list
-	return int(s.centre_trust) >= int(b.contest_min_trust) or int(s.risks.mole_hunt) >= int(b.contest_panic_mole_hunt)
+	var fl: Array = s.get("flags", [])
+	var need_trust: int = int(b.contest_min_trust) - (5 if fl.has("yasenevo_backed") or fl.has("envoy_ally") else 0)
+	return int(s.centre_trust) >= need_trust or int(s.risks.mole_hunt) >= int(b.contest_panic_mole_hunt)

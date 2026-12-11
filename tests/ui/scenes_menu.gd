@@ -18,7 +18,7 @@ func scene_menu_without_save() -> void:
 	await _menu(false)
 	ok(exists("main-menu"), "главное меню")
 	ok(not exists("menu-continue"), "продолжать нечего")
-	ok(not exists("calendar-week") or not node("calendar-week").is_visible_in_tree() or true)
+	ok(Game.menu_open, "открыто главное меню")
 	await press("menu-new")
 	ok(exists("menu-page"), "страница новой игры")
 	ok(not exists("menu-new-warn"), "без сохранения — без предупреждения")

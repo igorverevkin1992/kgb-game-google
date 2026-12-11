@@ -201,6 +201,8 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 		"plan_op":
 			if s.phase != "day":
 				return _reject(state, "Выходы в город готовят в среду, а сейчас %s" % phase_ru)
+			if s.meeting != null:
+				return _reject(state, "Сначала закончите идущую встречу")
 			if not available_ops(s, content).any(func(o): return o.op_id == action.op_id):
 				return _reject(state, "Мероприятие «%s» сейчас недоступно" % _op_title(content, action.op_id))
 			# Встречи с кандидатами и агентами в лимит выходов недели не входят.
@@ -262,7 +264,7 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 			if s.meeting != null:
 				return _reject(state, "Сначала закончите идущую встречу")
 			var who: String = s.routes.get(action.op_id, {}).get("operative", Delegation.RESIDENT)
-			if who != Delegation.RESIDENT and (Delegation.is_out(s, who) or Delegation.away_until(s, who) > int(s.week)):
+			if who != Delegation.RESIDENT and (Delegation.is_out(s, who) or Delegation.away_until(s, who) > 0):
 				who = Delegation.RESIDENT
 				if s.routes.has(action.op_id):
 					s.routes[action.op_id].operative = who
@@ -331,19 +333,22 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 		"unpin_clue":
 			var tid: String = action.target_id
 			var cid: String = action.clue_id
+			var ax: String = action.get("axis", "")
 			if cid == "" or tid == "":
 				return _reject(state, "Укажите сведения и дело")
+			if s.targets.has(tid) and (s.targets[tid].recruited or s.targets[tid].lost):
+				return _reject(state, "Работа по этому делу уже завершена")
 			if analysis_state(s, tid).approved:
 				return _reject(state, "Заключение уже утверждено — карточки закреплены в деле")
 			var idx := -1
 			for i in s.pinned.size():
-				if s.pinned[i].clue_id == cid and s.pinned[i].target_id == tid:
+				if s.pinned[i].clue_id == cid and s.pinned[i].target_id == tid and s.pinned[i].axis == ax:
 					idx = i
 					break
 			if idx < 0:
 				return _reject(state, "Эти сведения не приобщены к этому делу")
 			s.pinned.remove_at(idx)
-			_emit(ctx, {"type": "clue_unpinned", "clue_id": cid, "target_id": tid})
+			_emit(ctx, {"type": "clue_unpinned", "clue_id": cid, "target_id": tid, "axis": ax})
 
 		"submit_analysis":
 			var target := target_by_id(content, action.target_id)
@@ -435,8 +440,9 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 				return _reject(state, "Не вскрыты ведущие мотивы: %s" % ", ".join(missing.map(func(a): return AXIS_NAME_RU[a])))
 			if handling:
 				var suc = d.get("success")
-				if suc is Dictionary and int(suc.get("fund_usd", 0)) < 0 and int(s.fund_usd) + int(suc.fund_usd) < 0:
-					return _reject(state, "Не хватает валютных средств: нужно %d долларов, в наличии %d" % [-int(suc.fund_usd), int(s.fund_usd)])
+				var planned_res: int = s.planned_ops.size() * int(content.balance.finance.op_expense_usd)
+				if suc is Dictionary and int(suc.get("fund_usd", 0)) < 0 and int(s.fund_usd) - planned_res + int(suc.fund_usd) < 0:
+					return _reject(state, "Не хватает валютных средств: нужно %d долларов, свободно %d" % [-int(suc.fund_usd), maxi(0, int(s.fund_usd) - planned_res)])
 			s.meeting.lines.append({"kind": "my_offer"})
 			s.meeting.lines.append({"kind": "reply_offer"})
 			_finish_meeting(ctx, "agreed" if handling else "recruited")
@@ -548,11 +554,13 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 			match action.action:
 				"arrest":
 					st.status = "arrest"
+					st.week = 0
 				"natural":
 					st.status = "prep"
 					st.week = int(s.week) + int(content.balance.list.natural_prep_weeks)
 				"game":
 					st.status = "game_plan"
+					st.week = 0
 				"cancel":
 					st.status = "pending"
 					st.week = 0
@@ -561,6 +569,8 @@ static func dispatch(state: Dictionary, raw_content: Dictionary, raw_action: Dic
 		"contest_quota":
 			if not ArrestWindow.open(s, content):
 				return _reject(state, "«Окно арестов» закрыто")
+			if s.phase == "night":
+				return _reject(state, "В воскресенье квоту уже не оспорить — решайте в понедельник, среду или пятницу")
 			var q := ArrestWindow.next_quota(s, content)
 			if q.is_empty():
 				return _reject(state, "Квот Центра больше нет")
@@ -1087,6 +1097,10 @@ static func _check_goal(ctx: Dictionary) -> void:
 ## и возможного расхода идущей беседы (их спишут позже, поэтому тратить эти деньги на другое нельзя).
 static func free_fund(s: Dictionary, content: Dictionary) -> int:
 	var reserve: int = s.planned_ops.size() * int(content.balance.finance.op_expense_usd)
+	for op_id in s.planned_ops:
+		var op := op_by_id(content, op_id)
+		if op.has("meeting_dialog"):
+			reserve -= Meeting.fund_cost(Meeting.dialog_by_id(content, op.meeting_dialog))
 	if s.get("meeting") != null:
 		reserve -= Meeting.fund_cost(Meeting.dialog_by_id(content, s.meeting.dialog_id))
 	return int(s.fund_usd) - reserve
@@ -1274,7 +1288,7 @@ static func _end_week(ctx: Dictionary, report: String, request := "") -> void:
 	# Сверка донесений: каждая ложь либо вскрывается, либо уходит в архив навсегда.
 	if s.week % int(b.lies.check_every_weeks) == 0 and not s.lies.is_empty():
 		for lie in s.lies:
-			var chance: float = b.lies.uncover_chance_embellished if lie.kind == "embellished" else b.lies.uncover_chance_silence
+			var chance: float = Cipher.lie_uncover_chance(s, content, lie.kind)
 			if _roll(ctx) < chance:
 				_emit(ctx, {"type": "lie_uncovered", "lie_week": lie.week})
 				_add_trust(ctx, ct.lie_uncovered, "lie_uncovered")
@@ -1296,7 +1310,6 @@ static func _end_week(ctx: Dictionary, report: String, request := "") -> void:
 	var finish: bool = s.goal_reached and (s.get("close_requested", false) or act.is_empty() or s.week >= int(act.weeks.to))
 	if finish:
 		_add_risk(ctx, "moscow_pressure", mp.act_goal_reached, "act_goal_reached")
-		_emit(ctx, {"type": "act_completed", "act": s.act})
 	else:
 		var gp := goal_pressure(s, content)
 		if gp.d != 0:
@@ -1313,11 +1326,12 @@ static func _end_week(ctx: Dictionary, report: String, request := "") -> void:
 			return
 
 	if finish:
+		_emit(ctx, {"type": "act_completed", "act": s.act})
 		var nxt := next_act_def(s, content)
 		if nxt.is_empty():
 			_end(ctx, Endings.final(s, content))  # четыре концовки кампании
 			return
-		if is_demo(s) and int(s.act) >= demo_last_act(content):
+		if is_demo(s) and demo_last_act(content) > 0 and int(s.act) >= demo_last_act(content):
 			_end(ctx, DEMO_END)  # конец демоверсии: дальше — в полной игре
 			return
 		_enter_act(ctx, nxt)
@@ -1342,26 +1356,82 @@ static func _enter_act(ctx: Dictionary, nxt: Dictionary) -> void:
 	s.goal_reached = false
 	s.close_requested = false
 	_change_fund(ctx, int(nxt.get("fund_usd", 0)), "allocation", "act_%d" % nxt.act)
+	_apply_act_flag_carryover(ctx, int(nxt.act))
 	if nxt.get("arrest_window") != null and s.get("list") == null:
 		s.list = ArrestWindow.new_state(ctx.content)
 		if s.flags.has("fbi_at_package_drop"):
 			_add_risk(ctx, "mole_hunt", 5, "fbi_at_package_drop")
 
 
-## Что останется непрожитым, если доложить о завершении фазы сейчас: решения, задания и
-## разговоры следующих недель фазы, документы этих недель (придут разом в начале новой фазы).
-## Те же правила, что у движка: решения и задания привязаны к своей фазе.
+## Механические последствия флагов прошлых фаз при переходе к новой фазе.
+static func _apply_act_flag_carryover(ctx: Dictionary, act_num: int) -> void:
+	var fl: Array = ctx.s.get("flags", [])
+	match act_num:
+		2:
+			if fl.has("fbi_noted_arlington_bank_visit"):
+				_add_risk(ctx, "sog_heat", 3, "fbi_noted_arlington_bank_visit")
+			if fl.has("tunnel_probe_reported"):
+				_add_trust(ctx, 2, "tunnel_probe_reported")
+			if fl.has("tunnel_hinted"):
+				_add_risk(ctx, "sog_heat", -2, "tunnel_hinted")
+		3:
+			if fl.has("fbi_photographed_foxstone"):
+				_add_risk(ctx, "sog_heat", 3, "fbi_photographed_foxstone")
+			if fl.has("love_genuine"):
+				_add_family(ctx, 2, "love_genuine")
+			if fl.has("gru_agreed"):
+				_add_risk(ctx, "sog_heat", -2, "gru_agreed")
+			if fl.has("walkin_burned") or fl.has("walkin_game_failed"):
+				_add_risk(ctx, "sog_heat", 2, "walkin_fallout")
+			elif fl.has("walkin_closed") or fl.has("walkin_dropped") or fl.has("walkin_gone"):
+				_add_risk(ctx, "sog_heat", -1, "walkin_clean")
+		4:
+			if fl.has("cia_reported"):
+				_add_trust(ctx, 2, "cia_reported")
+			if fl.has("cia_silent"):
+				_add_risk(ctx, "mole_hunt", 3, "cia_silent")
+			if fl.has("vargas_warned"):
+				_add_risk(ctx, "mole_hunt", -2, "vargas_warned")
+			if fl.has("diplomat_blind") or fl.has("diplomat_exposed") or fl.has("diplomat_lost"):
+				_add_risk(ctx, "mole_hunt", 2, "diplomat_fallout")
+			if fl.has("illegal_watched") or fl.has("illegal_stays"):
+				_add_risk(ctx, "sog_heat", 2, "illegal_watch")
+			elif fl.has("illegal_steady"):
+				_add_risk(ctx, "sog_heat", -2, "illegal_steady")
+			if fl.has("calloway_moved") or fl.has("calloway_wife_calm") or fl.has("calloway_listening"):
+				_add_risk(ctx, "mole_hunt", -1, "calloway_calm")
+			if fl.has("brother_settled") or fl.has("informant_read") or fl.has("love_talked") or fl.has("love_warned") or fl.has("hales_postcard"):
+				_add_risk(ctx, "sog_heat", -1, "station_caution")
+		5:
+			if fl.has("exchange_ny_ally"):
+				_add_trust(ctx, 2, "exchange_ny_ally")
+			if fl.has("exchange_wife_shaken"):
+				_add_family(ctx, -3, "exchange_wife_shaken")
+			if fl.has("rome_handover_agreed"):
+				_add_trust(ctx, 2, "rome_handover_agreed")
+
+
+## Что останется непрожитым, если доложить о завершении фазы сейчас: решения и задания
+## оставшихся недель фазы (плюс открытые задания, которые снимутся с контроля), и документы
+## этих недель (придут разом в начале новой фазы). Разговоры доступны и в следующих фазах.
 static func skipped_if_closed(s: Dictionary, content: Dictionary) -> Dictionary:
 	var act := current_act_def(s, content)
 	var last: int = int(act.weeks.to) if not act.is_empty() else int(s.week)
 	var out := {"weeks": maxi(0, last - int(s.week)), "decisions": [], "tasks": [], "conversations": [], "cables": 0}
 	var a := int(s.act)
 	for d in content.get("decisions", []):
-		if d.get("any_act", false):
+		if d.get("any_act", false) or int(d.act) != a or s.decisions.has(d.decision_id):
 			continue
 		var w := int(d.trigger.week)
-		if int(d.act) != a or w <= int(s.week) or w > last or s.decisions.has(d.decision_id):
-			continue
+		var cid := String(d.trigger.get("clue_id", ""))
+		if w == 0:
+			if cid == "" or s.clues.has(cid):
+				continue
+		else:
+			if w <= int(s.week) or w > last:
+				continue
+			if cid != "" and not s.clues.has(cid):
+				continue
 		if d.trigger.flag != "" and not s.flags.has(d.trigger.flag):
 			continue
 		if not d.trigger.get("flags_all", []).all(func(f): return s.flags.has(f)):
@@ -1370,18 +1440,19 @@ static func skipped_if_closed(s: Dictionary, content: Dictionary) -> Dictionary:
 			continue
 		out.decisions.append(d)
 	for t in content.get("tasks", []):
-		if int(t.act) == a and int(t.week) > int(s.week) and int(t.week) <= last and not s.get("tasks", {}).has(t.task_id) \
-				and t.get("requires_flags", []).all(func(f): return s.flags.has(f)):
-			out.tasks.append(t)
-	for d in content.get("dialogs", []):
-		if not Meeting.is_conversation(d):
+		var tid: String = t.task_id
+		if s.get("tasks", {}).has(tid):
+			if s.tasks[tid].status == "open":
+				out.tasks.append(t)
 			continue
-		var req: Dictionary = d.get("requires", {})
-		var dw := int(req.get("week", 0))
-		if int(req.get("act", 1)) != a or dw <= int(s.week) or dw > last or s.get("handled", {}).has(d.dialog_id):
+		if int(t.act) != a or int(t.week) <= int(s.week) or int(t.week) > last:
 			continue
-		if req.get("flags", []).all(func(f): return s.flags.has(f)):
-			out.conversations.append(d)
+		if not t.get("requires_flags", []).all(func(f): return s.flags.has(f)):
+			continue
+		var req_rec := String(t.get("requires_recruited", ""))
+		if req_rec != "" and (not s.targets.has(req_rec) or not s.targets[req_rec].recruited):
+			continue
+		out.tasks.append(t)
 	for cab in content.cables:
 		if int(cab.act) == a and int(cab.week) > int(s.week) and int(cab.week) <= last and not s.delivered_cables.has(cab.cable_id) \
 				and cab.get("requires_flags", []).all(func(f): return s.flags.has(f)) \

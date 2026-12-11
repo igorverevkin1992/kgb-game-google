@@ -133,7 +133,7 @@ func scene_evidence_safe() -> void:
 	await press("evidence-item-ev_calloway_card")
 	await press("evidence-detail-cal_phone")
 	has_text("evidence-note-cal_phone", "Обычный номер")
-	ok(not Game.state.clues.has("clue_calloway_rent_call") or true)
+	ok(not Game.state.clues.has("clue_calloway_rent_call"), "неверная деталь не даёт сведений")
 	await press("evidence-side-1")
 	await press("evidence-detail-cal_rent")
 	ok(Game.state.clues.has("clue_calloway_rent_call"), "верная деталь — сведения на доску")

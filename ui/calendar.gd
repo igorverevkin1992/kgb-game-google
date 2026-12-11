@@ -144,7 +144,7 @@ static func build() -> Control:
 	if Game.last_error != "":
 		root.add_child(_error_banner(Game.last_error))
 	# Утренняя сводка дежурного по итогам воскресенья (на свободном участке стола у лампы).
-	var clean_desk: bool = Game.view == "" and not Game.analyst_open and not Game.service_open and not Game.close_preview and not Game.act1_briefing and Game.phase_card == 0 and Game.epilogue_page < 0 and Game.state.get("ending") == null
+	var clean_desk: bool = Game.view == "" and Game.last_error == "" and not Game.analyst_open and not Game.service_open and not Game.close_preview and not Game.act1_briefing and Game.phase_card == 0 and Game.epilogue_page < 0 and Game.state.get("ending") == null
 	if clean_desk and s.phase == "morning" and not Game.morning_events.is_empty() and Game.tutorial_step().is_empty():
 		var ms := _morning_summary(Game.morning_events)
 		if ms != null:

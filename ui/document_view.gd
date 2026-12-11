@@ -95,8 +95,9 @@ static func consequences(cable: Dictionary) -> Control:
 				var eb := Style.button(T.t("module.evidence.name"), "after-evidence", Style.PAPER, Color(0, 0, 0, 0.25), Color(Style.PAPER, 0.6), 13)
 				eb.pressed.connect(func():
 					if ev_id != "":
-						Game.select_evidence(ev_id)
-					Game.open("evidence"))
+						Game.open_evidence(ev_id)
+					else:
+						Game.open("evidence"))
 				v.add_child(eb)
 			"decision":
 				var dt := T.loc(it.decision.title)

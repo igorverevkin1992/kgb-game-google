@@ -59,10 +59,6 @@ func _render() -> void:
 	_last_view = Game.view
 	var cur_overlay := ""
 	var top_overlay: Control = null
-	if Game.analyst_open:
-		cur_overlay = "analyst"
-		top_overlay = Overlays.analyst()
-		add_child(top_overlay)
 	if Game.close_preview and Game.state.ending == null:
 		cur_overlay = "close_preview"
 		top_overlay = Overlays.close_act()
@@ -82,6 +78,10 @@ func _render() -> void:
 	elif Game.state.ending != null and not Game.service_open and Game.view != "archive":
 		cur_overlay = "ending"
 		top_overlay = Overlays.ending()
+		add_child(top_overlay)
+	if Game.analyst_open and not Game.service_open:
+		cur_overlay = "analyst"
+		top_overlay = Overlays.analyst()
 		add_child(top_overlay)
 	if Game.service_open:
 		cur_overlay = "service"
@@ -225,6 +225,10 @@ func _crt() -> Control:
 	return r
 
 
+func _exit_tree() -> void:
+	_crt_material = null
+
+
 ## Режим правки текстов: Ctrl+щелчок по любому тексту — раньше, чем щелчок дойдёт до кнопки.
 func _input(event: InputEvent) -> void:
 	if Game.content.is_empty():
@@ -251,6 +255,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not Game.author_edit.is_empty():
 		if key == KEY_ESCAPE:
 			Game.author_close()
+			get_viewport().set_input_as_handled()
+		return
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused is LineEdit or focused is TextEdit:
+		if key == KEY_ESCAPE:
+			focused.release_focus()
 			get_viewport().set_input_as_handled()
 		return
 	if Game.menu_open:
@@ -292,6 +302,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			Game.set_epilogue_page(-1)
 		elif Game.board_analysis != "":
 			Game.open_analysis("")
+		elif Game.view == "archive" and Game.return_to_epilogue:
+			Game.return_to_epilogue_view()
 		elif Game.view == "dialog" and Game.state.get("meeting") == null and (Game.tape_selected >= 0 or Game.report_selected != ""):
 			Game.tape_selected = -1
 			Game.report_selected = ""
@@ -328,10 +340,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	# Переворот вещдока в сейфе: ← → или F.
 	if Game.view == "evidence" and key in [KEY_LEFT, KEY_RIGHT, KEY_F]:
-		var items: Array = Evidence.arrived(Game.state, Game.content)
-		var cur := Evidence.by_id(Game.content, Game.evidence_selected)
-		if cur.is_empty() and not items.is_empty():
-			cur = items[-1]
+		var cur := EvidenceView.current_item(Game.state, Game.content)
 		if not cur.is_empty() and cur.sides.size() > 1:
 			var d := -1 if key == KEY_LEFT else 1
 			Game.set_evidence_side((Game.evidence_side + d + cur.sides.size()) % cur.sides.size())

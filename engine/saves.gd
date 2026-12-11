@@ -103,7 +103,7 @@ static func deserialize(text: String, content: Dictionary) -> Dictionary:
 		data["version"] = VERSION
 	if data.get("version") != VERSION:
 		return {"ok": false, "error": "Сохранение от другой версии игры (формат %s)" % str(data.get("version"))}
-	# Сохранение до писем домой: уже пришедшие письма — «старые», без штрафа за молчание.
+	# Сохранение до писем домой и резолюций: уже пришедшие — «старые», без штрафа за молчание.
 	if typeof(data.get("state")) == TYPE_DICTIONARY and not data.state.has("replies"):
 		var old := {}
 		var dc = data.state.get("delivered_cables", [])
@@ -112,6 +112,14 @@ static func deserialize(text: String, content: Dictionary) -> Dictionary:
 				if typeof(id) == TYPE_STRING and Campaign.cable_by_id(content, id).get("reply") != null:
 					old[id] = "old"
 		data.state["replies"] = old
+	if typeof(data.get("state")) == TYPE_DICTIONARY and not data.state.has("resolutions"):
+		var old_res := {}
+		var dc2 = data.state.get("delivered_cables", [])
+		if dc2 is Array:
+			for id in dc2:
+				if typeof(id) == TYPE_STRING and Campaign.cable_by_id(content, id).get("resolution") != null:
+					old_res[id] = "old"
+		data.state["resolutions"] = old_res
 	var issues: Array = []
 	var state = Schema.check(data.get("state"), _state_spec(), "", "state", issues)
 	var errors: Array = issues.filter(func(x): return x.level == "error")
@@ -147,7 +155,7 @@ static func deserialize(text: String, content: Dictionary) -> Dictionary:
 		known[s.site_id] = true
 	var pg = state.get("polygraph")
 	var lst = state.get("list")
-	var refs: Array = state.targets.keys() + state.clues + state.delivered_cables + state.planned_ops + state.op_results.keys() + state.verified.keys() + state.requests.map(func(q): return q.request_id) + state.tapes.map(func(t): return t.dialog_id) + ([] if state.meeting == null else [state.meeting.dialog_id]) + state.decisions.keys() + state.tasks.keys() + state.evidence.keys() + state.routes.keys() + ([] if pg == null else [pg.exam_id]) + ([] if lst == null else lst.cards.keys())
+	var refs: Array = state.targets.keys() + state.clues + state.delivered_cables + state.read_cables + state.planned_ops + state.op_results.keys() + state.verified.keys() + state.requests.map(func(q): return q.request_id) + state.tapes.map(func(t): return t.dialog_id) + ([] if state.meeting == null else [state.meeting.dialog_id]) + state.decisions.keys() + state.tasks.keys() + state.evidence.keys() + state.routes.keys() + state.agents.keys() + state.handled.keys() + state.replies.keys() + state.resolutions.keys() + state.away.keys() + ([] if pg == null else [pg.exam_id]) + ([] if lst == null else lst.cards.keys())
 	for route in state.routes.values():
 		refs.append_array(route.stops)
 		refs.append(route.operative)
