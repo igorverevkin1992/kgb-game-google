@@ -52,7 +52,7 @@ func _ready() -> void:
 ## App ID для перезапуска через Steam: только релизная сборка Steam (не VK Play — там своя
 ## «Эмуляция Steam»): полная игра или демоверсия (project.godot, раздел steam).
 static func release_app_id() -> int:
-	if not OS.has_feature("release") or OS.has_feature("vkplay"):
+	if not OS.has_feature("store") or OS.has_feature("vkplay"):
 		return 0
 	var key := "steam/demo_app_id" if OS.has_feature("demo") else "steam/full_app_id"
 	return int(ProjectSettings.get_setting(key, 0))

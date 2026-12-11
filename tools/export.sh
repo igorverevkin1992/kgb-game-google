@@ -76,8 +76,8 @@ fi
 if [ "$what" = release ]; then
   if use_steam_template required; then
     backup_preset
-    # Признак release — только на время сборки (в репозитории пресеты для тестеров).
-    sed -i 's/^custom_features=""$/custom_features="release"/; s/^custom_features="demo"$/custom_features="demo,release"/' "$preset"
+    # Признак store — только на время магазинной сборки (в репозитории пресеты для тестеров).
+    sed -i 's/^custom_features=""$/custom_features="store"/; s/^custom_features="demo"$/custom_features="demo,store"/' "$preset"
     build_windows "Windows Desktop" build/release GodShpionov.exe none
     build_windows "Windows Demo" build/release-demo GodShpionovDemo.exe none
     cleanup
@@ -93,8 +93,8 @@ if [ "$what" = vkplay ] || [ "$what" = all ]; then
     [ "$what" = vkplay ] && code=1
   elif use_steam_template required; then
     backup_preset
-    # Сборки VK Play — магазинные: признак release (без режима правки текстов и журнала плейтеста).
-    sed -i 's/^custom_features="vkplay"$/custom_features="vkplay,release"/; s/^custom_features="demo,vkplay"$/custom_features="demo,vkplay,release"/' "$preset"
+    # Сборки VK Play — магазинные: признак store (без режима правки текстов и журнала плейтеста).
+    sed -i 's/^custom_features="vkplay"$/custom_features="vkplay,store"/; s/^custom_features="demo,vkplay"$/custom_features="demo,vkplay,store"/' "$preset"
     build_windows "Windows VK Play" build/vkplay GodShpionov.exe "$vk_id"
     build_windows "Windows VK Play Demo" build/vkplay-demo GodShpionovDemo.exe "$vk_id"
     cleanup

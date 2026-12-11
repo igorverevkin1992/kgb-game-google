@@ -34,9 +34,9 @@ var demo_build := OS.has_feature("demo")
 ## Сборка для VK Play (признак vkplay): Steam работает через «Эмуляцию Steam» VK Play, ссылки на
 ## магазин ведут на страницу VK Play.
 var vkplay_build := OS.has_feature("vkplay")
-## Сборка для магазина (tools/export.sh release): без инструментов плейтеста — режима правки
-## текстов, журнала плейтеста и F8. В сборке для тестеров и в редакторе они есть.
-var release_build := OS.has_feature("release")
+## Сборка для магазина (tools/export.sh release / vkplay / web): без инструментов плейтеста —
+## режима правки текстов, журнала плейтеста и F8. Признак «store» (а не встроенный «release» от --export-release).
+var release_build := OS.has_feature("store")
 ## Steam (GodotSteam в Windows-сборке; без него — заглушка) и журнал плейтеста.
 var steam: SteamBridge = null
 var telemetry: Telemetry = null
